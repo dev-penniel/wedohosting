@@ -1,0 +1,193 @@
+@import 'tailwindcss';
+@import '../../vendor/livewire/flux/dist/flux.css';
+
+@source '../views';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
+@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-wedo-50: #fff7ed;
+    --color-wedo-100: #ffedd5;
+    --color-wedo-200: #fed7aa;
+    --color-wedo-300: #fdba74;
+    --color-wedo-400: #fb923c;
+    --color-wedo-500: #ff6a00;
+    --color-wedo-600: #ea5a00;
+    --color-wedo-700: #c24a00;
+    --color-wedo-800: #9a3b00;
+    --color-wedo-900: #7c3000;
+
+    --color-ink-50: #f7f7f8;
+    --color-ink-100: #eeeef1;
+    --color-ink-200: #d9d9df;
+    --color-ink-300: #b8b8c2;
+    --color-ink-400: #90909e;
+    --color-ink-500: #717180;
+    --color-ink-600: #5a5a67;
+    --color-ink-700: #494954;
+    --color-ink-800: #2c2c33;
+    --color-ink-900: #17171b;
+    --color-ink-950: #0a0a0c;
+
+    --color-zinc-50: #fafafa;
+    --color-zinc-100: #f5f5f5;
+    --color-zinc-200: #e5e5e5;
+    --color-zinc-300: #d4d4d4;
+    --color-zinc-400: #a3a3a3;
+    --color-zinc-500: #737373;
+    --color-zinc-600: #525252;
+    --color-zinc-700: #404040;
+    --color-zinc-800: #262626;
+    --color-zinc-900: #171717;
+    --color-zinc-950: #0a0a0a;
+
+    --color-accent: var(--color-wedo-500);
+    --color-accent-content: var(--color-wedo-600);
+    --color-accent-foreground: var(--color-white);
+}
+
+@layer theme {
+    .dark {
+        --color-accent: var(--color-wedo-500);
+        --color-accent-content: var(--color-wedo-400);
+        --color-accent-foreground: var(--color-white);
+    }
+}
+
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentColor);
+    }
+
+    body {
+        -webkit-font-smoothing: antialiased;
+    }
+}
+
+@layer components {
+    .wedo-card {
+        @apply rounded-2xl border border-ink-200/70 bg-white shadow-[0_1px_2px_rgba(10,10,12,0.04)];
+    }
+
+    .wedo-label {
+        @apply mb-1.5 block text-[13px] font-medium text-ink-700;
+    }
+
+    .wedo-input {
+        @apply w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 shadow-xs outline-none transition placeholder:text-ink-400 focus:border-wedo-500 focus:ring-4 focus:ring-wedo-500/10 disabled:bg-ink-50 disabled:text-ink-400;
+    }
+
+    .wedo-select {
+        @apply w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 shadow-xs outline-none transition focus:border-wedo-500 focus:ring-4 focus:ring-wedo-500/10;
+    }
+
+    .wedo-btn {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    .wedo-btn-primary {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50 bg-wedo-500 text-white shadow-sm hover:bg-wedo-600;
+    }
+
+    .wedo-btn-dark {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50 bg-ink-900 text-white shadow-sm hover:bg-ink-800;
+    }
+
+    .wedo-btn-secondary {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50 border border-ink-200 bg-white text-ink-700 hover:border-ink-300 hover:bg-ink-50;
+    }
+
+    .wedo-btn-ghost {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50 text-ink-600 hover:bg-ink-100 hover:text-ink-900;
+    }
+
+    .wedo-btn-danger {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-wedo-500/20 disabled:cursor-not-allowed disabled:opacity-50 bg-red-600 text-white hover:bg-red-700;
+    }
+
+    .wedo-btn-sm {
+        @apply rounded-lg px-3 py-1.5 text-xs;
+    }
+
+    .wedo-badge {
+        @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide;
+    }
+
+    .wedo-table {
+        @apply w-full text-left text-sm;
+    }
+
+    .wedo-table thead th {
+        @apply border-b border-ink-200/70 bg-ink-50/60 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-ink-500;
+    }
+
+    .wedo-table tbody td {
+        @apply border-b border-ink-100 px-4 py-3.5 align-middle text-ink-700;
+    }
+
+    .wedo-table tbody tr:hover {
+        @apply bg-wedo-50/30;
+    }
+
+    .wedo-nav-item {
+        @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-400 transition hover:bg-white/5 hover:text-white;
+    }
+
+    .wedo-nav-item-active {
+        @apply bg-wedo-500 text-white shadow-sm hover:bg-wedo-500;
+    }
+
+    .wedo-link {
+        @apply font-medium text-wedo-600 underline-offset-4 hover:underline;
+    }
+}
+
+[data-flux-field]:not(ui-radio, ui-checkbox) {
+    @apply grid gap-2;
+}
+
+[data-flux-label] {
+    @apply !mb-0 !leading-tight;
+}
+
+input:focus[data-flux-control],
+textarea:focus[data-flux-control],
+select:focus[data-flux-control] {
+    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #d9d9df;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+@keyframes wedo-fade-up {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-fade-up {
+    animation: wedo-fade-up 0.35s ease-out both;
+}

@@ -34,7 +34,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = $this->makeUser('WEDO Admin', 'test@example.com', User::ROLE_ADMIN);
+        $admin = $this->makeUser('WEDO Admin', 'billing@wedocollective.co.za', User::ROLE_ADMIN);
         $staff = $this->makeUser('Ifeoma Nwosu', 'staff@wedo.test', User::ROLE_STAFF);
 
         $this->seedSettings();

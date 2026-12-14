@@ -55,7 +55,7 @@ class DatabaseSeeder extends Seeder
         // $clients = $this->seedClients();
 
         // $services = $this->seedServices($clients, $products, $server);
-        $this->seedDomains($clients, $registrar);
+        // $this->seedDomains($clients, $registrar);
         // $this->seedInvoices($clients, $services, $admin);
         // $this->seedOrders($clients, $products);
         // $this->seedTickets($clients, $admin);

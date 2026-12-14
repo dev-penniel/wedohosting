@@ -39,27 +39,27 @@ class DatabaseSeeder extends Seeder
 
         $this->seedSettings();
         $this->seedCurrenciesAndTax();
-        $this->seedGateways();
+        // $this->seedGateways();
         $this->seedEmailTemplates();
         $this->seedReminders();
 
-        $server = $this->seedServers();
-        $registrar = $this->seedRegistrars();
-        $products = $this->seedProducts($server);
+        // $server = $this->seedServers();
+        // $registrar = $this->seedRegistrars();
+        // $products = $this->seedProducts($server);
 
         OrderForm::updateOrCreate(
             ['slug' => 'default'],
             ['name' => 'Default order form', 'description' => 'Standard WEDO hosting checkout', 'active' => true, 'requires_domain' => true]
         );
 
-        $clients = $this->seedClients();
+        // $clients = $this->seedClients();
 
-        $services = $this->seedServices($clients, $products, $server);
+        // $services = $this->seedServices($clients, $products, $server);
         $this->seedDomains($clients, $registrar);
-        $this->seedInvoices($clients, $services, $admin);
-        $this->seedOrders($clients, $products);
-        $this->seedTickets($clients, $admin);
-        $this->seedAudit($admin, $staff);
+        // $this->seedInvoices($clients, $services, $admin);
+        // $this->seedOrders($clients, $products);
+        // $this->seedTickets($clients, $admin);
+        // $this->seedAudit($admin, $staff);
 
         CreditTransaction::updateOrCreate(
             ['client_id' => $clients['adaeze']->id, 'description' => 'Loyalty credit'],

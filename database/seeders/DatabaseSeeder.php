@@ -61,11 +61,11 @@ class DatabaseSeeder extends Seeder
         // $this->seedTickets($clients, $admin);
         // $this->seedAudit($admin, $staff);
 
-        CreditTransaction::updateOrCreate(
-            ['client_id' => $clients['adaeze']->id, 'description' => 'Loyalty credit'],
-            ['created_by' => $admin->id, 'type' => 'credit', 'amount' => 2500]
-        );
-        $clients['adaeze']->update(['credit_balance' => 2500]);
+        // CreditTransaction::updateOrCreate(
+        //     ['client_id' => $clients['adaeze']->id, 'description' => 'Loyalty credit'],
+        //     ['created_by' => $admin->id, 'type' => 'credit', 'amount' => 2500]
+        // );
+        // $clients['adaeze']->update(['credit_balance' => 2500]);
     }
 
     protected function makeUser(string $name, string $email, string $role): User

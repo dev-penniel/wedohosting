@@ -89,7 +89,7 @@ class DatabaseSeeder extends Seeder
             ['company_address', "12 Adeola Odeku Street\nVictoria Island, Lagos, Nigeria", 'general'],
             ['brand_color', '#FF6A00', 'general'],
             ['default_currency', 'NGN', 'general'],
-            ['default_tax_rate', '7.5', 'billing'],
+            ['default_tax_rate', '7', 'billing'],
             ['invoice_prefix', 'INV', 'billing'],
             ['invoice_next_number', '1200', 'billing'],
             ['invoice_due_days', '7', 'billing'],
@@ -116,11 +116,7 @@ class DatabaseSeeder extends Seeder
     protected function seedCurrenciesAndTax(): void
     {
         $currencies = [
-            ['NGN', 'Nigerian Naira', '₦', 1, true],
-            ['USD', 'US Dollar', '$', 0.00065, false],
-            ['GBP', 'British Pound', '£', 0.00051, false],
-            ['EUR', 'Euro', '€', 0.00059, false],
-            ['ZAR', 'South African Rand', 'R', 0.012, false],
+            ['ZAR', 'South African Rand', 'R', 1, true],
         ];
 
         foreach ($currencies as [$code, $name, $symbol, $rate, $default]) {
@@ -132,7 +128,7 @@ class DatabaseSeeder extends Seeder
 
         TaxRate::updateOrCreate(
             ['name' => 'VAT'],
-            ['rate' => 7.5, 'country' => 'NG', 'active' => true]
+            ['rate' => 7, 'country' => 'NG', 'active' => true]
         );
     }
 

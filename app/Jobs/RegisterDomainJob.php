@@ -7,6 +7,7 @@ use App\Services\AuditLogger;
 use App\Services\Registrar\RegistrarManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class RegisterDomainJob implements ShouldQueue
@@ -40,10 +41,17 @@ class RegisterDomainJob implements ShouldQueue
                 'phone' => $domain->client->phone,
             ]);
 
+            $expiresAt = isset($result['expires_at'])
+                ? Carbon::parse($result['expires_at'])
+                : now()->addYear();
+
+            $remoteStatus = strtolower((string) ($result['status'] ?? 'active'));
+            $isActive = in_array($remoteStatus, ['active', 'ok', ''], true);
+
             $domain->update([
-                'status' => 'active',
+                'status' => $isActive ? 'active' : 'pending',
                 'registration_date' => now()->toDateString(),
-                'expiry_date' => now()->addYear()->toDateString(),
+                'expiry_date' => $expiresAt->toDateString(),
                 'transfer_secret' => $domain->transfer_secret,
             ]);
 

@@ -71,7 +71,7 @@ new #[Title('Domains')] class extends Component
 
         try {
             $info = $registrars->driver($domain->registrar)->getInfo($domain->domain);
-            $expiry = $info['expiry_date'] ?? $info['expiry'] ?? null;
+            $expiry = $info['expiry_date'] ?? $info['expirationDate'] ?? $info['expiry'] ?? null;
 
             if ($expiry) {
                 $domain->update(['expiry_date' => \Illuminate\Support\Carbon::parse($expiry)->toDateString()]);

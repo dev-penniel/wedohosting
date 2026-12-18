@@ -30,6 +30,8 @@ new #[Title('Registrars')] class extends Component
 
     public string $defaultMargin = '20';
 
+    public string $nameservers = '';
+
     public string $notes = '';
 
     public ?int $tldRegistrarId = null;
@@ -43,7 +45,7 @@ new #[Title('Registrars')] class extends Component
     public function openCreate(): void
     {
         $this->resetValidation();
-        $this->reset(['editingId', 'name', 'username', 'apiKey', 'apiSecret', 'notes']);
+        $this->reset(['editingId', 'name', 'username', 'apiKey', 'apiSecret', 'nameservers', 'notes']);
         $this->driver = 'sandbox';
         $this->sandbox = true;
         $this->active = true;
@@ -64,17 +66,35 @@ new #[Title('Registrars')] class extends Component
         $this->sandbox = (bool) $registrar->sandbox;
         $this->active = (bool) $registrar->active;
         $this->defaultMargin = (string) $registrar->default_margin;
+        $this->nameservers = implode("\n", $registrar->nameservers ?? []);
         $this->notes = (string) $registrar->notes;
         $this->showModal = true;
     }
 
     public function save(): void
     {
+        $existing = $this->editingId ? Registrar::find($this->editingId) : null;
+        $isDna = $this->driver === 'domainnameapi';
+
         $this->validate([
             'name' => 'required|string|max:120',
-            'driver' => 'required|in:sandbox,namecheap',
+            'driver' => 'required|in:sandbox,namecheap,domainnameapi',
             'defaultMargin' => 'required|numeric|min:0|max:500',
+            'username' => $isDna && ! $existing?->username ? 'required|string|max:255' : 'nullable|string|max:255',
+            'apiKey' => $isDna && ! $existing?->api_key ? 'required|string|max:2000' : 'nullable|string|max:2000',
+            'nameservers' => $isDna ? 'required|string' : 'nullable|string',
+        ], [
+            'username.required' => 'The reseller ID (GUID) is required for DomainNameAPI.',
+            'apiKey.required' => 'The API key is required for DomainNameAPI.',
+            'nameservers.required' => 'Add at least one default name server for DomainNameAPI.',
         ]);
+
+        $nameservers = collect(preg_split('/[\r\n,]+/', $this->nameservers) ?: [])
+            ->map(fn ($value) => trim((string) $value))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
 
         $data = [
             'name' => $this->name,
@@ -83,6 +103,7 @@ new #[Title('Registrars')] class extends Component
             'sandbox' => $this->sandbox,
             'active' => $this->active,
             'default_margin' => $this->defaultMargin,
+            'nameservers' => $nameservers ?: null,
             'notes' => $this->notes ?: null,
         ];
 
@@ -226,7 +247,7 @@ new #[Title('Registrars')] class extends Component
                             <x-badge :color="$registrar->active ? 'green' : 'zinc'">{{ $registrar->active ? 'Active' : 'Disabled' }}</x-badge>
                             @if ($registrar->sandbox)<x-badge color="amber">Sandbox</x-badge>@endif
                         </div>
-                        <p class="mt-1 text-xs text-ink-500">{{ ucfirst($registrar->driver) }} · margin {{ rtrim(rtrim(number_format((float) $registrar->default_margin, 2), '0'), '.') }}%</p>
+                        <p class="mt-1 text-xs text-ink-500">{{ $registrar->driverLabel() }} · margin {{ rtrim(rtrim(number_format((float) $registrar->default_margin, 2), '0'), '.') }}%</p>
                     </div>
                     <button wire:click="toggleActive({{ $registrar->id }})" class="wedo-btn-ghost wedo-btn-sm">{{ $registrar->active ? 'Disable' : 'Enable' }}</button>
                 </div>
@@ -245,7 +266,7 @@ new #[Title('Registrars')] class extends Component
             </div>
         @empty
             <div class="md:col-span-2">
-                <x-empty-state icon="globe" title="No registrars yet" description="Connect Namecheap or use the sandbox driver to start registering domains.">
+                <x-empty-state icon="globe" title="No registrars yet" description="Connect DomainNameAPI or Namecheap, or use the sandbox driver to start registering domains.">
                     <x-slot:action><button wire:click="openCreate" class="wedo-btn-primary wedo-btn-sm">Add registrar</button></x-slot:action>
                 </x-empty-state>
             </div>
@@ -258,15 +279,17 @@ new #[Title('Registrars')] class extends Component
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="sm:col-span-2">
                         <label class="wedo-label">Registrar name</label>
-                        <input wire:model="name" type="text" class="wedo-input" placeholder="Namecheap">
+                        <input wire:model="name" type="text" class="wedo-input" placeholder="{{ $driver === 'domainnameapi' ? 'DomainNameAPI' : 'Namecheap' }}">
                         @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label class="wedo-label">Driver</label>
-                        <select wire:model="driver" class="wedo-select">
+                        <select wire:model.live="driver" class="wedo-select">
                             <option value="sandbox">Sandbox (test)</option>
+                            <option value="domainnameapi">DomainNameAPI (DNA Reseller)</option>
                             <option value="namecheap">Namecheap</option>
                         </select>
+                        @error('driver') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
                         <label class="wedo-label">Default margin (%)</label>
@@ -274,20 +297,36 @@ new #[Title('Registrars')] class extends Component
                         @error('defaultMargin') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
-                        <label class="wedo-label">API username</label>
-                        <input wire:model="username" type="text" class="wedo-input">
+                        <label class="wedo-label">{{ $driver === 'domainnameapi' ? 'Reseller ID (GUID)' : 'API username' }}</label>
+                        <input wire:model="username" type="text" class="wedo-input" placeholder="{{ $driver === 'domainnameapi' ? 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' : '' }}">
+                        @error('username') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
-                        <label class="wedo-label">API key</label>
-                        <input wire:model="apiKey" type="password" class="wedo-input" autocomplete="new-password" placeholder="{{ $editingId ? 'Leave blank to keep' : '' }}">
+                        <label class="wedo-label">{{ $driver === 'domainnameapi' ? 'API key (' . ($sandbox ? 'test' : 'live') . ')' : 'API key' }}</label>
+                        <input wire:model="apiKey" type="password" class="wedo-input" autocomplete="new-password" placeholder="{{ $editingId ? 'Leave blank to keep' : ($driver === 'domainnameapi' ? 'Sent as X-API-KEY' : '') }}">
+                        @error('apiKey') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
-                    <div class="sm:col-span-2">
-                        <label class="wedo-label">API secret</label>
-                        <input wire:model="apiSecret" type="password" class="wedo-input" autocomplete="new-password" placeholder="{{ $editingId ? 'Leave blank to keep' : 'API secret / token' }}">
-                    </div>
+                    @if ($driver !== 'domainnameapi')
+                        <div class="sm:col-span-2">
+                            <label class="wedo-label">API secret</label>
+                            <input wire:model="apiSecret" type="password" class="wedo-input" autocomplete="new-password" placeholder="{{ $editingId ? 'Leave blank to keep' : 'API secret / token' }}">
+                        </div>
+                    @endif
+                    @if ($driver === 'domainnameapi')
+                        <div class="sm:col-span-2">
+                            <label class="wedo-label">Default name servers</label>
+                            <textarea wire:model="nameservers" rows="3" class="wedo-input font-mono text-xs" placeholder="ns1.wedo.test&#10;ns2.wedo.test"></textarea>
+                            <p class="mt-1 text-xs text-ink-500">One host per line. Sent with every new domain registration.</p>
+                            @error('nameservers') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800 sm:col-span-2">
+                            <p class="font-semibold">DomainNameAPI setup</p>
+                            <p class="mt-1">In the reseller panel go to <strong>Developer → API &amp; Access</strong>, whitelist this server's public IP, then copy your <strong>Reseller ID (GUID)</strong> and <strong>API key</strong>. Leave <em>Test environment</em> checked to use <code>ote.domainresellerapi.com</code> with your test key; uncheck for live at <code>api.domainresellerapi.com</code>. DNS zone editing is only available live. <a href="https://www.domainnameapi.com/docs/" target="_blank" rel="noopener" class="underline">API documentation</a></p>
+                        </div>
+                    @endif
                     <div class="flex items-center gap-5 sm:col-span-2">
                         <label class="flex items-center gap-2 text-sm font-medium text-ink-800">
-                            <input type="checkbox" wire:model="sandbox" class="size-4 rounded border-ink-300 text-wedo-500"> Sandbox mode
+                            <input type="checkbox" wire:model="sandbox" class="size-4 rounded border-ink-300 text-wedo-500"> {{ $driver === 'domainnameapi' ? 'Test environment (OTE)' : 'Sandbox mode' }}
                         </label>
                         <label class="flex items-center gap-2 text-sm font-medium text-ink-800">
                             <input type="checkbox" wire:model="active" class="size-4 rounded border-ink-300 text-wedo-500"> Active

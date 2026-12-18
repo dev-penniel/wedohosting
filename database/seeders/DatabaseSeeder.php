@@ -27,8 +27,6 @@ use App\Models\Ticket;
 use App\Models\TldPrice;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
@@ -304,6 +302,21 @@ HTML;
                 'active' => false,
                 'default_margin' => 20,
                 'notes' => 'Add live API credentials before enabling.',
+            ]
+        );
+
+        Registrar::updateOrCreate(
+            ['name' => 'DomainNameAPI'],
+            [
+                'driver' => 'domainnameapi',
+                'username' => '00000000-0000-0000-0000-000000000000',
+                'api_key' => 'demo-domainnameapi-test-key',
+                'api_secret' => null,
+                'sandbox' => true,
+                'active' => false,
+                'default_margin' => 20,
+                'nameservers' => ['ns1.wedo.test', 'ns2.wedo.test'],
+                'notes' => 'Replace with your Reseller ID (GUID), test/live API key and real name servers, then enable.',
             ]
         );
 

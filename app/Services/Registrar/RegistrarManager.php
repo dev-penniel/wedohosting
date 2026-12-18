@@ -3,6 +3,7 @@
 namespace App\Services\Registrar;
 
 use App\Models\Registrar;
+use App\Models\TldPrice;
 
 class RegistrarManager
 {
@@ -10,6 +11,7 @@ class RegistrarManager
     {
         return match ($registrar->driver) {
             'namecheap' => new NamecheapRegistrar($registrar),
+            'domainnameapi' => new DomainNameApiRegistrar($registrar),
             default => new SandboxRegistrar($registrar),
         };
     }
@@ -22,10 +24,10 @@ class RegistrarManager
     public function search(string $term): array
     {
         $registrar = $this->default();
-        $tlds = \App\Models\TldPrice::query()->where('active', true)->orderBy('tld')->get();
+        $tlds = TldPrice::query()->where('active', true)->orderBy('tld')->get();
 
         if ($tlds->isEmpty()) {
-            $tlds = collect(['com', 'net', 'org', 'io', 'co'])->map(fn ($tld) => new \App\Models\TldPrice([
+            $tlds = collect(['com', 'net', 'org', 'io', 'co'])->map(fn ($tld) => new TldPrice([
                 'tld' => $tld, 'register_price' => 12, 'renew_price' => 14, 'transfer_price' => 12, 'margin_percent' => 20,
             ]));
         }

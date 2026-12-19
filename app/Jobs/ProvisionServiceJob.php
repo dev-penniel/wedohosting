@@ -2,9 +2,9 @@
 
 namespace App\Jobs;
 
-use App\Models\Order;
 use App\Models\Service;
 use App\Services\AuditLogger;
+use App\Services\Billing\OrderService;
 use App\Services\Whm\WhmClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -35,9 +35,8 @@ class ProvisionServiceJob implements ShouldQueue
                 'username' => $service->username,
                 'domain' => $service->domain,
                 'password' => $service->password,
-                'pkgname' => $service->product?->whm_package ?: 'default',
+                'plan' => $service->product?->whm_package ?: 'default',
                 'contactemail' => $service->client->email,
-                'cpmod' => 'jupiter',
             ]);
 
             $service->update([
@@ -48,7 +47,7 @@ class ProvisionServiceJob implements ShouldQueue
             AuditLogger::record('service.provisioned', $service, 'Hosting account provisioned on '.$service->server->name);
 
             if ($service->order) {
-                app(\App\Services\Billing\OrderService::class)->completeIfProvisioned($service->order);
+                app(OrderService::class)->completeIfProvisioned($service->order);
             }
         } catch (\Throwable $e) {
             Log::error('Service provisioning failed', ['service' => $service->id, 'error' => $e->getMessage()]);

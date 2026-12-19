@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    'whm' => [
+        // Global fallback for TLS verification. Each server can override this
+        // from the admin UI for self-signed WHM certificates.
+        'verify_ssl' => env('WHM_VERIFY_SSL', true),
+        'timeout' => (int) env('WHM_TIMEOUT', 30),
+        'connect_timeout' => (int) env('WHM_CONNECT_TIMEOUT', 10),
+    ],
+
 ];

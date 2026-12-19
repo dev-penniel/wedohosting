@@ -153,7 +153,7 @@ new #[Title('Service details')] class extends Component
         }
 
         try {
-            $this->summary = (new WhmClient($service->server))->accountSummary($service->username)['data'] ?? [];
+            $this->summary = (new WhmClient($service->server))->accountSummary($service->username);
         } catch (\Throwable $e) {
             $this->summaryError = 'Could not load WHM data: '.$e->getMessage();
         }

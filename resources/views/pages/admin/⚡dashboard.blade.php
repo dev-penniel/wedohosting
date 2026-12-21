@@ -17,19 +17,20 @@ new #[Title('Admin dashboard')] class extends Component
     public function with(): array
     {
         $monthStart = now()->startOfMonth();
+        $currency = wedo_default_currency();
 
-        $revenueThisMonth = (float) Payment::query()->where('status', 'approved')->where('paid_at', '>=', $monthStart)->sum('amount');
-        $revenueLastMonth = (float) Payment::query()->where('status', 'approved')
+        $revenueThisMonth = (float) Payment::query()->where('currency', $currency)->where('status', 'approved')->where('paid_at', '>=', $monthStart)->sum('amount');
+        $revenueLastMonth = (float) Payment::query()->where('currency', $currency)->where('status', 'approved')
             ->whereBetween('paid_at', [now()->subMonthNoOverflow()->startOfMonth(), now()->subMonthNoOverflow()->endOfMonth()])->sum('amount');
 
-        $outstanding = (float) Invoice::query()->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('total')
-            - (float) Invoice::query()->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('amount_paid');
+        $outstanding = (float) Invoice::query()->where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('total')
+            - (float) Invoice::query()->where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('amount_paid');
 
         $months = collect(range(5, 0))->map(fn ($i) => now()->subMonthsNoOverflow($i));
 
         $revenueSeries = $months->map(fn ($month) => [
             'label' => $month->format('M'),
-            'value' => round((float) Payment::query()->where('status', 'approved')
+            'value' => round((float) Payment::query()->where('currency', $currency)->where('status', 'approved')
                 ->whereBetween('paid_at', [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()])->sum('amount'), 2),
         ]);
 
@@ -46,6 +47,7 @@ new #[Title('Admin dashboard')] class extends Component
         ];
 
         return [
+            'currency' => $currency,
             'stats' => [
                 'revenue' => $revenueThisMonth,
                 'revenue_trend' => $revenueLastMonth > 0 ? round((($revenueThisMonth - $revenueLastMonth) / $revenueLastMonth) * 100, 1) : null,
@@ -80,10 +82,10 @@ new #[Title('Admin dashboard')] class extends Component
     </x-page-header>
 
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <x-stat-card label="Revenue this month" :value="wedo_money($stats['revenue'])" icon="currency"
+        <x-stat-card label="Revenue this month" :value="wedo_money($stats['revenue'], $currency)" icon="currency"
             :trend="$stats['revenue_trend'] !== null ? (($stats['revenue_trend'] >= 0 ? '+' : '').$stats['revenue_trend'].'%') : null"
             :trend-up="($stats['revenue_trend'] ?? 0) >= 0" hint="vs last month" />
-        <x-stat-card label="Outstanding invoices" :value="wedo_money($stats['outstanding'])" icon="invoice" hint="Awaiting payment" />
+        <x-stat-card label="Outstanding invoices" :value="wedo_money($stats['outstanding'], $currency)" icon="invoice" hint="Awaiting payment" />
         <x-stat-card label="Active clients" :value="$stats['clients']" icon="users" :trend="'+'.$stats['new_clients']" hint="new this month" />
         <x-stat-card label="Hosting accounts" :value="$stats['services']" icon="server" hint="Active services" />
     </div>
@@ -239,6 +241,8 @@ new #[Title('Admin dashboard')] class extends Component
         const serviceCanvas = document.getElementById('serviceChart');
         if (! revenueCanvas) return;
 
+        const currencySymbol = @js(wedo_currency_symbol($currency));
+
         Object.values(charts).forEach((chart) => chart && chart.destroy());
         charts = {};
 
@@ -260,7 +264,7 @@ new #[Title('Admin dashboard')] class extends Component
                 plugins: { legend: { display: false } },
                 scales: {
                     x: { grid: { display: false }, ticks: { color: '#90909e' } },
-                    y: { beginAtZero: true, grid: { color: '#f0f0f2' }, ticks: { color: '#90909e', callback: (v) => '$' + v } },
+                    y: { beginAtZero: true, grid: { color: '#f0f0f2' }, ticks: { color: '#90909e', callback: (v) => currencySymbol + Number(v).toLocaleString() } },
                 },
             },
         });

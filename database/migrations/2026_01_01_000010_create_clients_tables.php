@@ -22,9 +22,9 @@ return new class extends Migration
             $table->string('city')->nullable();
             $table->string('state')->nullable();
             $table->string('postcode')->nullable();
-            $table->string('country', 2)->default('NG');
+            $table->string('country', 2)->default('ZA');
             $table->string('tax_id')->nullable();
-            $table->string('currency', 3)->default('NGN');
+            $table->string('currency', 3)->default('ZAR');
             $table->decimal('credit_balance', 14, 2)->default(0);
             $table->string('status')->default('active');
             $table->text('notes')->nullable();

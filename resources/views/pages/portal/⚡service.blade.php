@@ -53,6 +53,7 @@ new #[Title('Service details')] class extends Component
 
         return [
             'service' => $service,
+            'currency' => strtoupper((string) ($service->client->currency ?: wedo_default_currency())),
             'invoices' => $service->client->invoices()
                 ->whereHas('items', fn ($q) => $q->where('related_type', Service::class)->where('related_id', $service->id))
                 ->latest('issue_date')->get(),
@@ -83,7 +84,7 @@ new #[Title('Service details')] class extends Component
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Primary domain</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->domain }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Product</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->product?->name ?? 'Hosting' }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Billing cycle</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->cycleLabel() }}</dd></div>
-                    <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Recurring amount</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ wedo_money((float) $service->amount) }}</dd></div>
+                    <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Recurring amount</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ wedo_money((float) $service->amount, $currency) }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Next due date</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->next_due_date?->format('M j, Y') ?? '—' }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Server</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->server?->name ?? 'Pending assignment' }}</dd></div>
                     <div><dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Registered</dt><dd class="mt-1 text-sm font-semibold text-ink-900">{{ $service->registration_date?->format('M j, Y') ?? '—' }}</dd></div>

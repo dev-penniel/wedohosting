@@ -24,7 +24,7 @@ new #[Title('Account profile')] class extends Component
 
     public string $postcode = '';
 
-    public string $country = 'NG';
+    public string $country = 'ZA';
 
     public string $currentPassword = '';
 
@@ -45,7 +45,7 @@ new #[Title('Account profile')] class extends Component
         $this->city = (string) ($client?->city ?? '');
         $this->state = (string) ($client?->state ?? '');
         $this->postcode = (string) ($client?->postcode ?? '');
-        $this->country = $client?->country ?? 'NG';
+        $this->country = $client?->country ?? 'ZA';
     }
 
     public function updateProfile(): void
@@ -153,7 +153,7 @@ new #[Title('Account profile')] class extends Component
                     <div>
                         <label class="wedo-label">Country</label>
                         <select wire:model="country" class="wedo-select">
-                            @foreach (['NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'ZA' => 'South Africa', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
+                            @foreach (['ZA' => 'South Africa', 'NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
                                 <option value="{{ $code }}">{{ $label }}</option>
                             @endforeach
                         </select>

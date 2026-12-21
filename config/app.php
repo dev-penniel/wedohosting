@@ -17,6 +17,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Default Currency
+    |--------------------------------------------------------------------------
+    |
+    | The platform's default three-letter ISO 4217 currency code. This is used
+    | as the fallback when no default currency has been stored in settings.
+    |
+    */
+
+    'currency' => strtoupper((string) env('APP_CURRENCY', 'ZAR')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |

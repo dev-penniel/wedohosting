@@ -11,10 +11,12 @@ new #[Title('Client dashboard')] class extends Component
     public function with(): array
     {
         $client = auth()->user()->client;
-        $unpaid = $client->invoices()->whereIn('status', ['unpaid', 'partially_paid', 'overdue']);
+        $currency = strtoupper((string) ($client->currency ?: wedo_default_currency()));
+        $unpaid = $client->invoices()->where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue']);
 
         return [
             'client' => $client,
+            'currency' => $currency,
             'services' => $client->services()->with('product')->latest()->take(5)->get(),
             'invoices' => $client->invoices()->latest('issue_date')->take(5)->get(),
             'domains' => $client->domains()->orderBy('expiry_date')->take(5)->get(),
@@ -41,7 +43,7 @@ new #[Title('Client dashboard')] class extends Component
 
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat-card label="Active services" :value="$stats['active']" icon="box" hint="Hosting accounts" />
-        <x-stat-card label="Amount due" :value="wedo_money($stats['due'])" icon="invoice" hint="Unpaid invoices" />
+        <x-stat-card label="Amount due" :value="wedo_money($stats['due'], $currency)" icon="invoice" hint="Unpaid invoices" />
         <x-stat-card label="Domains" :value="$stats['domains']" icon="globe" hint="Registered with WEDO" />
         <x-stat-card label="Open tickets" :value="$openTickets" icon="lifebuoy" hint="Support requests" />
     </div>
@@ -73,7 +75,7 @@ new #[Title('Client dashboard')] class extends Component
                                     <p class="mt-0.5 text-xs text-ink-500">{{ $service->product?->name ?? 'Hosting' }} · Renews {{ $service->next_due_date?->format('M j, Y') ?? '—' }}</p>
                                 </div>
                                 <div class="flex items-center gap-3">
-                                    <span class="text-sm font-semibold text-ink-900">{{ wedo_money((float) $service->amount) }}</span>
+                                    <span class="text-sm font-semibold text-ink-900">{{ wedo_money((float) $service->amount, $currency) }}</span>
                                     <a href="{{ route('portal.services.show', $service->id) }}" class="wedo-btn-secondary wedo-btn-sm">Manage</a>
                                 </div>
                             </div>

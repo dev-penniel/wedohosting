@@ -56,7 +56,7 @@ new #[Title('Payments')] class extends Component
         return [
             'payments' => $query->take(200)->get(),
             'counts' => [
-                'approved' => (float) Payment::where('status', 'approved')->sum('amount'),
+                'approved' => (float) Payment::where('currency', wedo_default_currency())->where('status', 'approved')->sum('amount'),
                 'pending' => Payment::where('status', 'pending')->count(),
                 'declined' => Payment::whereIn('status', ['declined', 'failed'])->count(),
                 'total' => Payment::where('status', 'approved')->count(),

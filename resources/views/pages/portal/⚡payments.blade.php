@@ -7,10 +7,14 @@ new #[Title('Payments')] class extends Component
 {
     public function with(): array
     {
+        $client = auth()->user()->client;
+        $currency = strtoupper((string) ($client->currency ?: wedo_default_currency()));
+
         return [
-            'payments' => auth()->user()->client->payments()->with('invoice')->latest()->get(),
-            'totalPaid' => (float) auth()->user()->client->payments()->where('status', 'approved')->sum('amount'),
-            'pending' => auth()->user()->client->payments()->where('status', 'pending')->count(),
+            'payments' => $client->payments()->with('invoice')->latest()->get(),
+            'currency' => $currency,
+            'totalPaid' => (float) $client->payments()->where('currency', $currency)->where('status', 'approved')->sum('amount'),
+            'pending' => $client->payments()->where('status', 'pending')->count(),
         ];
     }
 }; ?>
@@ -18,7 +22,7 @@ new #[Title('Payments')] class extends Component
 <div class="space-y-6">
     <x-page-header title="Payments" subtitle="Every payment made on your WEDO account." eyebrow="Billing">
         <x-slot:actions>
-            <span class="rounded-xl border border-ink-200 bg-white px-4 py-2 text-sm">Paid to date <span class="ml-1 font-bold text-ink-900"><x-money :amount="$totalPaid" /></span></span>
+            <span class="rounded-xl border border-ink-200 bg-white px-4 py-2 text-sm">Paid to date <span class="ml-1 font-bold text-ink-900"><x-money :amount="$totalPaid" :currency="$currency" /></span></span>
         </x-slot:actions>
     </x-page-header>
 

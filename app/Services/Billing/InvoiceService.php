@@ -47,7 +47,7 @@ class InvoiceService
                 'due_date' => $options['due_date'] ?? now()->addDays($dueDays)->toDateString(),
                 'discount' => $options['discount'] ?? 0,
                 'tax_rate' => $taxRate,
-                'currency' => $options['currency'] ?? $client->currency ?? 'NGN',
+                'currency' => strtoupper((string) ($options['currency'] ?? $client->currency ?? wedo_default_currency())),
                 'notes' => $options['notes'] ?? null,
             ]);
 

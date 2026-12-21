@@ -45,8 +45,8 @@ class SendInvoiceReminders extends Command
                 $email->sendTemplate($reminder->template_key, $invoice->client->email, [
                     'client_name' => $invoice->client->fullName(),
                     'invoice_number' => $invoice->number,
-                    'invoice_total' => number_format((float) $invoice->total, 2),
-                    'amount_due' => number_format($invoice->balance(), 2),
+                    'invoice_total' => wedo_money((float) $invoice->total, $invoice->currency),
+                    'amount_due' => wedo_money($invoice->balance(), $invoice->currency),
                     'due_date' => $invoice->due_date?->format('M j, Y'),
                     'company_name' => Setting::get('company_name', 'WEDO Hosting'),
                 ]);

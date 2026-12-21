@@ -83,20 +83,20 @@ class DatabaseSeeder extends Seeder
         $settings = [
             ['company_name', 'WEDO Hosting', 'general'],
             ['company_email', 'hello@wedo.test', 'general'],
-            ['company_phone', '+234 800 000 0000', 'general'],
-            ['company_address', "12 Adeola Odeku Street\nVictoria Island, Lagos, Nigeria", 'general'],
+            ['company_phone', '+27 21 000 0000', 'general'],
+            ['company_address', "1 Long Street\nCape Town, Western Cape, South Africa", 'general'],
             ['brand_color', '#FF6A00', 'general'],
-            ['default_currency', 'NGN', 'general'],
-            ['default_tax_rate', '7', 'billing'],
+            ['default_currency', 'ZAR', 'general'],
+            ['default_tax_rate', '15', 'billing'],
             ['invoice_prefix', 'INV', 'billing'],
             ['invoice_next_number', '1200', 'billing'],
             ['invoice_due_days', '7', 'billing'],
             ['renewal_invoice_days', '7', 'billing'],
             ['suspension_grace_days', '3', 'billing'],
             ['domain_renewal_reminder_days', '30', 'billing'],
-            ['bank_name', 'Guaranty Trust Bank', 'billing'],
-            ['bank_account_name', 'WEDO Hosting Ltd', 'billing'],
-            ['bank_account_number', '0123456789', 'billing'],
+            ['bank_name', 'First National Bank', 'billing'],
+            ['bank_account_name', 'WEDO Hosting (Pty) Ltd', 'billing'],
+            ['bank_account_number', '62000000000', 'billing'],
             ['bank_instructions', 'Transfer the invoice total to the account above, use your invoice number as the reference, then upload proof of payment from your invoice page.', 'billing'],
             ['mail_host', 'smtp.mailtrap.io', 'mail'],
             ['mail_port', '587', 'mail'],
@@ -126,7 +126,7 @@ class DatabaseSeeder extends Seeder
 
         TaxRate::updateOrCreate(
             ['name' => 'VAT'],
-            ['rate' => 7, 'country' => 'NG', 'active' => true]
+            ['rate' => 15, 'country' => 'ZA', 'active' => true]
         );
     }
 
@@ -142,9 +142,9 @@ class DatabaseSeeder extends Seeder
                 'sort_order' => 1,
                 'instructions' => 'Pay directly into the WEDO bank account and upload your proof of payment.',
                 'credentials' => [
-                    'bank_name' => 'Guaranty Trust Bank',
-                    'account_name' => 'WEDO Hosting Ltd',
-                    'account_number' => '0123456789',
+                    'bank_name' => 'First National Bank',
+                    'account_name' => 'WEDO Hosting (Pty) Ltd',
+                    'account_number' => '62000000000',
                 ],
             ],
             [
@@ -490,7 +490,7 @@ HTML;
                 ['email' => $data['email']],
                 $data + [
                     'user_id' => $user?->id,
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'credit_balance' => $credit,
                     'status' => 'active',
                 ]
@@ -611,7 +611,7 @@ HTML;
             $issue = now()->startOfMonth()->subMonthsNoOverflow($monthsAgo)->addDays(2);
             $amount = (float) $service->amount;
             $subtotal = $amount;
-            $tax = round($subtotal * 0.075, 2);
+            $tax = round($subtotal * 0.15, 2);
             $total = round($subtotal + $tax, 2);
             $number = 'INV-'.$sequence++;
 
@@ -625,11 +625,11 @@ HTML;
                     'paid_date' => $issue->copy()->addDay()->toDateString(),
                     'subtotal' => $subtotal,
                     'discount' => 0,
-                    'tax_rate' => 7.5,
+                    'tax_rate' => 15,
                     'tax_total' => $tax,
                     'total' => $total,
                     'amount_paid' => $total,
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'notes' => 'Hosting renewal',
                 ]
             );
@@ -646,7 +646,7 @@ HTML;
                     'invoice_id' => $invoice->id,
                     'method' => $methods[$monthsAgo % count($methods)],
                     'amount' => $total,
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'fee' => 0,
                     'status' => 'approved',
                     'paid_at' => $issue->copy()->addDay(),
@@ -670,7 +670,7 @@ HTML;
         foreach ($open as $definition) {
             $client = $clients[$definition['client']];
             $subtotal = (float) $definition['amount'];
-            $tax = round($subtotal * 0.075, 2);
+            $tax = round($subtotal * 0.15, 2);
             $total = round($subtotal + $tax, 2);
             $issue = now()->subDays(max(1, 13 - $definition['days']));
             $due = now()->addDays($definition['days']);
@@ -685,11 +685,11 @@ HTML;
                     'paid_date' => null,
                     'subtotal' => $subtotal,
                     'discount' => 0,
-                    'tax_rate' => 7.5,
+                    'tax_rate' => 15,
                     'tax_total' => $tax,
                     'total' => $total,
                     'amount_paid' => $definition['paid'],
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'notes' => 'Hosting renewal',
                 ]
             );
@@ -707,7 +707,7 @@ HTML;
                         'invoice_id' => $invoice->id,
                         'method' => 'bank_transfer',
                         'amount' => $definition['paid'],
-                        'currency' => 'NGN',
+                        'currency' => 'ZAR',
                         'fee' => 0,
                         'status' => 'approved',
                         'paid_at' => now()->subDay(),
@@ -730,7 +730,7 @@ HTML;
                     'invoice_id' => $pendingInvoice->id,
                     'method' => 'bank_transfer',
                     'amount' => $pendingInvoice->total,
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'status' => 'pending',
                     'paid_at' => now()->subHours(6),
                     'notes' => 'Transfer notification received — awaiting proof review.',
@@ -764,7 +764,7 @@ HTML;
             $client = $clients[$definition['client']];
             $product = $products[$definition['product']];
             $subtotal = (float) $definition['amount'];
-            $tax = round($subtotal * 0.075, 2);
+            $tax = round($subtotal * 0.15, 2);
 
             $order = Order::updateOrCreate(
                 ['number' => $definition['number']],
@@ -776,7 +776,7 @@ HTML;
                     'subtotal' => $subtotal,
                     'tax' => $tax,
                     'total' => round($subtotal + $tax, 2),
-                    'currency' => 'NGN',
+                    'currency' => 'ZAR',
                     'placed_at' => now()->subDays($definition['days']),
                     'completed_at' => $definition['status'] === 'active' ? now()->subDays($definition['days'] - 1) : null,
                 ]

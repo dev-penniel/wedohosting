@@ -356,11 +356,11 @@ class NamecheapRegistrar implements RegistrarDriver
             'FirstName' => $contact['first_name'] ?? 'WEDO',
             'LastName' => $contact['last_name'] ?? 'Client',
             'Address1' => $contact['address1'] ?? '1 Hosting Way',
-            'City' => $contact['city'] ?? 'Lagos',
-            'StateProvince' => $contact['state'] ?? 'Lagos',
-            'PostalCode' => $contact['postcode'] ?? '100001',
-            'Country' => $contact['country'] ?? 'NG',
-            'Phone' => $contact['phone'] ?? '+234.8000000000',
+            'City' => $contact['city'] ?? 'Cape Town',
+            'StateProvince' => $contact['state'] ?? 'Western Cape',
+            'PostalCode' => $contact['postcode'] ?? '8001',
+            'Country' => $contact['country'] ?? 'ZA',
+            'Phone' => $contact['phone'] ?? '+27.2100000000',
             'EmailAddress' => $contact['email'] ?? 'support@wedo.test',
         ];
 

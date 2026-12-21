@@ -818,7 +818,7 @@ class DomainNameApiRegistrar implements RegistrarDriver
 
     protected function contactPayload(array $contact): array
     {
-        $country = strtoupper((string) ($contact['country'] ?? 'NG')) ?: 'NG';
+        $country = strtoupper((string) ($contact['country'] ?? 'ZA')) ?: 'ZA';
         [$countryCode, $phone] = $this->splitPhone((string) ($contact['phone'] ?? ''), $country);
 
         $payload = [
@@ -827,9 +827,9 @@ class DomainNameApiRegistrar implements RegistrarDriver
             'lastName' => $contact['last_name'] ?? 'Client',
             'eMail' => $contact['email'] ?? 'support@wedo.test',
             'address' => $contact['address1'] ?? '1 Hosting Way',
-            'city' => $contact['city'] ?? 'Lagos',
-            'state' => $contact['state'] ?? ($contact['city'] ?? 'Lagos'),
-            'postalCode' => $contact['postcode'] ?? '100001',
+            'city' => $contact['city'] ?? 'Cape Town',
+            'state' => $contact['state'] ?? ($contact['city'] ?? 'Western Cape'),
+            'postalCode' => $contact['postcode'] ?? '8001',
             'country' => $country,
             'phoneCountryCode' => $countryCode,
             'phone' => $phone,

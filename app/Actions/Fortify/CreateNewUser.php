@@ -42,7 +42,7 @@ class CreateNewUser implements CreatesNewUsers
                 'first_name' => $parts[0] ?? $input['name'],
                 'last_name' => $parts[1] ?? '',
                 'email' => $input['email'],
-                'currency' => config('app.currency', 'NGN'),
+                'currency' => wedo_default_currency(),
                 'status' => Client::STATUS_ACTIVE,
             ]);
 

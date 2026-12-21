@@ -94,7 +94,8 @@ new #[Title('Invoices')] class extends Component
             }
         }
 
-        $outstanding = Invoice::whereIn('status', ['unpaid', 'partially_paid', 'overdue']);
+        $currency = wedo_default_currency();
+        $outstanding = Invoice::where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue']);
 
         return [
             'invoices' => $query->take(200)->get(),
@@ -106,6 +107,7 @@ new #[Title('Invoices')] class extends Component
                 'overdue' => Invoice::where('status', 'overdue')->count(),
             ],
             'outstanding' => (float) (clone $outstanding)->sum('total') - (float) (clone $outstanding)->sum('amount_paid'),
+            'currency' => $currency,
             'taxRate' => (float) Setting::get('default_tax_rate', 0),
         ];
     }
@@ -121,7 +123,7 @@ new #[Title('Invoices')] class extends Component
     @if (session('success')) <x-alert type="success">{{ session('success') }}</x-alert> @endif
 
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <x-stat-card label="Outstanding" :value="wedo_money($outstanding)" icon="currency" hint="Unpaid balance" />
+        <x-stat-card label="Outstanding" :value="wedo_money($outstanding, $currency)" icon="currency" hint="Unpaid balance" />
         <x-stat-card label="Unpaid" :value="$counts['unpaid']" icon="invoice" hint="Awaiting payment" />
         <x-stat-card label="Overdue" :value="$counts['overdue']" icon="alert" hint="Past due date" />
         <x-stat-card label="Paid" :value="$counts['paid']" icon="check" hint="Settled invoices" />

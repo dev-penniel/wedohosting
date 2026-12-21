@@ -16,11 +16,12 @@ new #[Title('Reports')] class extends Component
     public function with(): array
     {
         $months = (int) $this->range;
+        $currency = wedo_default_currency();
         $periods = collect(range($months - 1, 0))->map(fn ($i) => now()->startOfMonth()->subMonthsNoOverflow($i));
 
         $revenueSeries = $periods->map(fn ($month) => [
             'label' => $month->format('M y'),
-            'value' => round((float) Payment::query()->where('status', 'approved')
+            'value' => round((float) Payment::query()->where('currency', $currency)->where('status', 'approved')
                 ->whereBetween('paid_at', [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()])->sum('amount'), 2),
         ]);
 
@@ -31,29 +32,31 @@ new #[Title('Reports')] class extends Component
 
         $methodBreakdown = Payment::query()
             ->select('method', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as count'))
+            ->where('currency', $currency)
             ->where('status', 'approved')
             ->groupBy('method')
             ->orderByDesc('total')
             ->get();
 
-        $taxCollected = (float) Invoice::query()->where('status', 'paid')->sum('tax_total');
-        $revenueTotal = (float) Payment::query()->where('status', 'approved')->sum('amount');
-        $avgInvoice = (float) Invoice::query()->avg('total');
+        $taxCollected = (float) Invoice::query()->where('currency', $currency)->where('status', 'paid')->sum('tax_total');
+        $revenueTotal = (float) Payment::query()->where('currency', $currency)->where('status', 'approved')->sum('amount');
+        $avgInvoice = (float) Invoice::query()->where('currency', $currency)->avg('total');
 
         $aging = [
-            'current' => Invoice::whereIn('status', ['unpaid', 'partially_paid'])->whereDate('due_date', '>=', now())->sum('total'),
-            '1_30' => Invoice::whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now())->whereDate('due_date', '>=', now()->subDays(30))->sum('total'),
-            '31_60' => Invoice::whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now()->subDays(30))->whereDate('due_date', '>=', now()->subDays(60))->sum('total'),
-            '60_plus' => Invoice::whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now()->subDays(60))->sum('total'),
+            'current' => Invoice::where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid'])->whereDate('due_date', '>=', now())->sum('total'),
+            '1_30' => Invoice::where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now())->whereDate('due_date', '>=', now()->subDays(30))->sum('total'),
+            '31_60' => Invoice::where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now()->subDays(30))->whereDate('due_date', '>=', now()->subDays(60))->sum('total'),
+            '60_plus' => Invoice::where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->whereDate('due_date', '<', now()->subDays(60))->sum('total'),
         ];
 
         return [
+            'currency' => $currency,
             'revenueSeries' => $revenueSeries,
             'clientSeries' => $clientSeries,
             'methodBreakdown' => $methodBreakdown,
             'stats' => [
                 'revenue' => $revenueTotal,
-                'this_month' => (float) Payment::where('status', 'approved')->where('paid_at', '>=', now()->startOfMonth())->sum('amount'),
+                'this_month' => (float) Payment::where('currency', $currency)->where('status', 'approved')->where('paid_at', '>=', now()->startOfMonth())->sum('amount'),
                 'tax' => $taxCollected,
                 'avg_invoice' => $avgInvoice,
                 'active_services' => Service::where('status', 'active')->count(),
@@ -63,7 +66,7 @@ new #[Title('Reports')] class extends Component
             'agingTotal' => array_sum($aging),
             'topProducts' => Product::query()->withCount(['services' => fn ($q) => $q->where('status', 'active')])
                 ->orderByDesc('services_count')->take(6)->get(),
-            'mrr' => (float) Service::where('status', 'active')->get()->sum(fn (Service $s) => match ($s->billing_cycle) {
+            'mrr' => (float) Service::where('status', 'active')->whereHas('client', fn ($q) => $q->where('currency', $currency))->get()->sum(fn (Service $s) => match ($s->billing_cycle) {
                 'monthly' => (float) $s->amount,
                 'quarterly' => (float) $s->amount / 3,
                 'semi_annually' => (float) $s->amount / 6,
@@ -206,6 +209,7 @@ new #[Title('Reports')] class extends Component
         Object.values(reportCharts).forEach((c) => c && c.destroy());
         reportCharts = {};
 
+        const currencySymbol = @js(wedo_currency_symbol($currency));
         const months = @js($revenueSeries->pluck('label'));
         const revenue = @js($revenueSeries->pluck('value'));
         const clients = @js($clientSeries->pluck('value'));
@@ -233,7 +237,7 @@ new #[Title('Reports')] class extends Component
                 plugins: { legend: { display: false } },
                 scales: {
                     x: { grid: { display: false }, ticks: { color: '#90909e' } },
-                    y: { beginAtZero: true, grid: { color: '#f0f0f2' }, ticks: { color: '#90909e', callback: (v) => '$' + v } },
+                    y: { beginAtZero: true, grid: { color: '#f0f0f2' }, ticks: { color: '#90909e', callback: (v) => currencySymbol + Number(v).toLocaleString() } },
                 },
             },
         });

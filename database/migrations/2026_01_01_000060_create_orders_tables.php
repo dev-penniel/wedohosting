@@ -29,7 +29,7 @@ return new class extends Migration
             $table->decimal('subtotal', 12, 2)->default(0);
             $table->decimal('tax', 12, 2)->default(0);
             $table->decimal('total', 12, 2)->default(0);
-            $table->string('currency', 3)->default('NGN');
+            $table->string('currency', 3)->default('ZAR');
             $table->text('notes')->nullable();
             $table->string('ip_address', 45)->nullable();
             $table->timestamp('placed_at')->nullable();

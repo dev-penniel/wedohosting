@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Client;
+use App\Models\Currency;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -34,9 +35,9 @@ new #[Title('Clients')] class extends Component
 
     public string $state = '';
 
-    public string $country = 'NG';
+    public string $country = 'ZA';
 
-    public string $currency = 'USD';
+    public string $currency = 'ZAR';
 
     public string $clientStatus = 'active';
 
@@ -50,8 +51,8 @@ new #[Title('Clients')] class extends Component
     {
         $this->resetValidation();
         $this->reset(['editingId', 'firstName', 'lastName', 'company', 'email', 'phone', 'address1', 'city', 'state', 'notes', 'password', 'createPortalUser']);
-        $this->country = 'NG';
-        $this->currency = \App\Models\Setting::get('default_currency', 'USD');
+        $this->country = 'ZA';
+        $this->currency = wedo_default_currency();
         $this->clientStatus = 'active';
         $this->showModal = true;
     }
@@ -79,13 +80,16 @@ new #[Title('Clients')] class extends Component
 
     public function save(): void
     {
+        $this->currency = strtoupper(trim($this->currency));
+        $this->country = strtoupper(trim($this->country));
+
         $this->validate([
             'firstName' => 'required|string|max:80',
             'lastName' => 'required|string|max:80',
             'email' => 'required|email|max:190',
             'phone' => 'nullable|string|max:40',
             'country' => 'required|string|size:2',
-            'currency' => 'required|string|size:3',
+            'currency' => ['required', 'string', 'size:3', 'alpha'],
             'clientStatus' => 'required|in:active,inactive',
             'password' => $this->createPortalUser && ! $this->editingId ? 'required|string|min:8' : 'nullable',
         ]);
@@ -159,11 +163,23 @@ new #[Title('Clients')] class extends Component
             $query->where('status', $this->status);
         }
 
+        $currencyOptions = Currency::query()->where('active', true)->orderByDesc('is_default')->orderBy('code')->pluck('code');
+
+        if ($this->currency !== '') {
+            $currencyOptions->push(strtoupper($this->currency));
+        }
+
+        $currencyOptions = $currencyOptions->filter()->unique()->values();
+        if ($currencyOptions->isEmpty()) {
+            $currencyOptions = collect(['ZAR', 'USD', 'GBP', 'EUR', 'NGN']);
+        }
+
         return [
             'clients' => $query->latest()->get(),
             'total' => Client::count(),
             'active' => Client::where('status', 'active')->count(),
             'withServices' => Client::whereHas('services')->count(),
+            'currencyOptions' => $currencyOptions,
         ];
     }
 }; ?>
@@ -281,7 +297,7 @@ new #[Title('Clients')] class extends Component
                     <div>
                         <label class="wedo-label">Country</label>
                         <select wire:model="country" class="wedo-select">
-                            @foreach (['NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'ZA' => 'South Africa', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
+                            @foreach (['ZA' => 'South Africa', 'NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
                                 <option value="{{ $code }}">{{ $label }}</option>
                             @endforeach
                         </select>
@@ -289,8 +305,8 @@ new #[Title('Clients')] class extends Component
                     <div>
                         <label class="wedo-label">Currency</label>
                         <select wire:model="currency" class="wedo-select">
-                            @foreach (['USD', 'NGN', 'GBP', 'EUR'] as $code)
-                                <option value="{{ $code }}">{{ $code }}</option>
+                            @foreach ($currencyOptions as $code)
+                                <option value="{{ $code }}">{{ $code }} — {{ wedo_currency_symbol($code) }}</option>
                             @endforeach
                         </select>
                     </div>

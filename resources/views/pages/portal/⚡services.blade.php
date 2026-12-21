@@ -10,7 +10,9 @@ new #[Title('My services')] class extends Component
 
     public function with(): array
     {
-        $query = auth()->user()->client->services()->with(['product', 'server'])->latest();
+        $client = auth()->user()->client;
+        $query = $client->services()->with(['product', 'server'])->latest();
+        $currency = strtoupper((string) ($client->currency ?: wedo_default_currency()));
 
         if ($this->status !== 'all') {
             $query->where('status', $this->status);
@@ -18,6 +20,7 @@ new #[Title('My services')] class extends Component
 
         return [
             'services' => $query->get(),
+            'currency' => $currency,
             'counts' => [
                 'all' => auth()->user()->client->services()->count(),
                 'active' => auth()->user()->client->services()->where('status', Service::STATUS_ACTIVE)->count(),
@@ -60,7 +63,7 @@ new #[Title('My services')] class extends Component
                             </div>
                             <p class="mt-1 text-xs text-ink-500">{{ $service->product?->name ?? 'Hosting' }}</p>
                         </div>
-                        <span class="text-sm font-bold text-ink-900">{{ wedo_money((float) $service->amount) }}</span>
+                        <span class="text-sm font-bold text-ink-900">{{ wedo_money((float) $service->amount, $currency) }}</span>
                     </div>
 
                     <dl class="mt-4 grid grid-cols-2 gap-3 border-t border-ink-100 pt-4 text-xs">

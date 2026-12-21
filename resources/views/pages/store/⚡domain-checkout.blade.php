@@ -57,7 +57,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
 
     public string $postcode = '';
 
-    public string $country = 'NG';
+    public string $country = 'ZA';
 
     public string $password = '';
 
@@ -121,8 +121,15 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
             $this->city = (string) $client->city;
             $this->state = (string) $client->state;
             $this->postcode = (string) $client->postcode;
-            $this->country = $client->country ?: 'NG';
+            $this->country = $client->country ?: 'ZA';
         }
+    }
+
+    public function currency(): string
+    {
+        $clientCurrency = auth()->check() ? auth()->user()->client?->currency : null;
+
+        return strtoupper((string) ($clientCurrency ?: wedo_default_currency()));
     }
 
     protected function resolvePrice(): void
@@ -353,7 +360,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
                         'state' => $this->state,
                         'postcode' => $this->postcode,
                         'country' => $this->country,
-                        'currency' => Setting::get('default_currency', 'NGN'),
+                        'currency' => $this->currency(),
                         'status' => Client::STATUS_ACTIVE,
                     ]);
                 } else {
@@ -429,7 +436,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
             SendTemplateEmailJob::dispatch('invoice_created', $invoice->client->email, [
                 'client_name' => $invoice->client->fullName(),
                 'invoice_number' => $invoice->number,
-                'invoice_total' => number_format((float) $invoice->total, 2),
+                'invoice_total' => wedo_money((float) $invoice->total, $invoice->currency),
                 'due_date' => $invoice->due_date?->format('M j, Y'),
                 'company_name' => Setting::get('company_name', 'WEDO Hosting'),
             ]);
@@ -465,6 +472,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
             'taxRate' => $taxRate,
             'tax' => $tax,
             'total' => round($this->price + $tax, 2),
+            'currency' => $this->currency(),
         ];
     }
 }; ?>
@@ -522,7 +530,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
                                 </div>
                                 <div>
                                     <dt class="text-xs font-medium uppercase tracking-wide text-ink-400">Renewal price</dt>
-                                    <dd class="mt-1 text-sm font-semibold text-ink-900">{{ wedo_money($renewPrice) }} / year</dd>
+                                    <dd class="mt-1 text-sm font-semibold text-ink-900">{{ wedo_money($renewPrice, $currency) }} / year</dd>
                                 </div>
                             </dl>
                         </x-panel>
@@ -576,7 +584,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
                                 <div>
                                     <label class="wedo-label">Country</label>
                                     <select wire:model="country" class="wedo-select">
-                                        @foreach (['NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'ZA' => 'South Africa', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
+                                        @foreach (['ZA' => 'South Africa', 'NG' => 'Nigeria', 'GH' => 'Ghana', 'KE' => 'Kenya', 'GB' => 'United Kingdom', 'US' => 'United States', 'CA' => 'Canada'] as $code => $label)
                                             <option value="{{ $code }}">{{ $label }}</option>
                                         @endforeach
                                     </select>
@@ -629,17 +637,17 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
                                         <p class="break-all font-medium text-ink-900">{{ $domain }}</p>
                                         <p class="text-xs text-ink-500">Domain registration · 1 year</p>
                                     </div>
-                                    <span class="font-semibold text-ink-900">{{ wedo_money($price) }}</span>
+                                    <span class="font-semibold text-ink-900">{{ wedo_money($price, $currency) }}</span>
                                 </div>
                                 @if ($taxRate > 0)
                                     <div class="flex items-center justify-between text-ink-500">
                                         <span>Tax ({{ $taxRate }}%)</span>
-                                        <span>{{ wedo_money($tax) }}</span>
+                                        <span>{{ wedo_money($tax, $currency) }}</span>
                                     </div>
                                 @endif
                                 <div class="flex items-center justify-between border-t border-ink-100 pt-3">
                                     <span class="font-semibold text-ink-900">Total due</span>
-                                    <span class="text-xl font-extrabold text-ink-900">{{ wedo_money($total) }}</span>
+                                    <span class="text-xl font-extrabold text-ink-900">{{ wedo_money($total, $currency) }}</span>
                                 </div>
                             </div>
                             <div class="border-t border-ink-100 p-5">
@@ -650,7 +658,7 @@ new #[Layout('layouts::store')] #[Title('Domain checkout')] class extends Compon
                                 @error('agree') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
 
                                 <button type="submit" class="wedo-btn-primary mt-4 w-full justify-center disabled:cursor-not-allowed disabled:opacity-60" wire:loading.attr="disabled" wire:target="placeOrder">
-                                    <span wire:loading.remove wire:target="placeOrder">Place order · {{ wedo_money($total) }}</span>
+                                    <span wire:loading.remove wire:target="placeOrder">Place order · {{ wedo_money($total, $currency) }}</span>
                                     <span wire:loading wire:target="placeOrder">Processing…</span>
                                 </button>
                                 <p class="mt-3 text-center text-[11px] text-ink-400">Secure checkout · Registration begins after payment</p>

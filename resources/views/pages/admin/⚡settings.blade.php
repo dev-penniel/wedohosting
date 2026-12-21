@@ -30,7 +30,7 @@ new #[Title('Settings')] class extends Component
 
     public string $brandColor = '#FF6A00';
 
-    public string $defaultCurrency = 'NGN';
+    public string $defaultCurrency = 'ZAR';
 
     public string $defaultTaxRate = '0';
 
@@ -127,7 +127,7 @@ new #[Title('Settings')] class extends Component
         $this->companyPhone = (string) Setting::get('company_phone', '');
         $this->companyAddress = (string) Setting::get('company_address', '');
         $this->brandColor = (string) Setting::get('brand_color', '#FF6A00');
-        $this->defaultCurrency = (string) Setting::get('default_currency', 'NGN');
+        $this->defaultCurrency = wedo_default_currency();
         $this->defaultTaxRate = (string) Setting::get('default_tax_rate', '0');
         $this->invoicePrefix = (string) Setting::get('invoice_prefix', 'INV');
         $this->invoiceNextNumber = (string) Setting::get('invoice_next_number', '1');
@@ -149,10 +149,12 @@ new #[Title('Settings')] class extends Component
 
     public function saveGeneral(): void
     {
+        $this->defaultCurrency = strtoupper(trim($this->defaultCurrency));
+
         $this->validate([
             'companyName' => 'required|string|max:120',
             'companyEmail' => 'nullable|email|max:190',
-            'defaultCurrency' => 'required|string|size:3',
+            'defaultCurrency' => ['required', 'string', 'size:3', 'alpha'],
             'defaultTaxRate' => 'required|numeric|min:0|max:100',
             'brandColor' => 'required|string|max:20',
         ]);
@@ -164,6 +166,24 @@ new #[Title('Settings')] class extends Component
         Setting::set('brand_color', $this->brandColor, 'general');
         Setting::set('default_currency', $this->defaultCurrency, 'general');
         Setting::set('default_tax_rate', $this->defaultTaxRate, 'billing');
+
+        Currency::query()->where('code', '<>', $this->defaultCurrency)->update(['is_default' => false]);
+
+        $currency = Currency::query()->where('code', $this->defaultCurrency)->first();
+        $symbols = wedo_currency_symbols();
+
+        if ($currency) {
+            $currency->update(['is_default' => true, 'active' => true]);
+        } else {
+            Currency::create([
+                'code' => $this->defaultCurrency,
+                'name' => $this->defaultCurrency,
+                'symbol' => $symbols[$this->defaultCurrency] ?? $this->defaultCurrency,
+                'rate' => 1,
+                'is_default' => true,
+                'active' => true,
+            ]);
+        }
 
         AuditLogger::record('settings.general', null, 'General settings updated');
         session()->flash('success', 'General settings saved.');
@@ -491,7 +511,7 @@ new #[Title('Settings')] class extends Component
             'reminders' => InvoiceReminder::query()->orderBy('timing')->orderBy('days_offset')->get(),
             'templates' => EmailTemplate::query()->orderBy('name')->get(),
             'users' => User::query()->whereIn('role', ['admin', 'staff'])->orderBy('name')->get(),
-            'currencies' => Currency::query()->where('active', true)->orderBy('code')->get(),
+            'currencies' => Currency::query()->where('active', true)->orderByDesc('is_default')->orderBy('code')->get(),
         ];
     }
 }; ?>
@@ -545,7 +565,7 @@ new #[Title('Settings')] class extends Component
                         @forelse ($currencies as $currency)
                             <option value="{{ $currency->code }}">{{ $currency->code }} — {{ $currency->name }}</option>
                         @empty
-                            @foreach (['USD', 'NGN', 'GBP', 'EUR', 'ZAR'] as $code)
+                            @foreach (['ZAR', 'USD', 'GBP', 'EUR', 'NGN'] as $code)
                                 <option value="{{ $code }}">{{ $code }}</option>
                             @endforeach
                         @endforelse

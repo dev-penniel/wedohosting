@@ -66,9 +66,11 @@ new #[Title('Client details')] class extends Component
     public function with(): array
     {
         $client = $this->client();
+        $currency = strtoupper((string) ($client->currency ?: wedo_default_currency()));
 
         return [
             'client' => $client,
+            'currency' => $currency,
             'services' => $client->services()->with('product')->latest()->get(),
             'domains' => $client->domains()->latest()->get(),
             'invoices' => $client->invoices()->latest('issue_date')->take(10)->get(),
@@ -76,7 +78,7 @@ new #[Title('Client details')] class extends Component
             'tickets' => $client->tickets()->latest()->take(5)->get(),
             'notes' => ActivityNote::query()->where('noteable_type', Client::class)->where('noteable_id', $client->id)->latest()->get(),
             'outstanding' => $client->outstandingBalance(),
-            'lifetime' => (float) $client->payments()->where('status', 'approved')->sum('amount'),
+            'lifetime' => (float) $client->payments()->where('currency', $currency)->where('status', 'approved')->sum('amount'),
         ];
     }
 }; ?>
@@ -99,9 +101,9 @@ new #[Title('Client details')] class extends Component
     @if (session('success')) <x-alert type="success">{{ session('success') }}</x-alert> @endif
 
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <x-stat-card label="Lifetime paid" :value="wedo_money($lifetime)" icon="currency" hint="Approved payments" />
-        <x-stat-card label="Outstanding" :value="wedo_money($outstanding)" icon="invoice" hint="Unpaid balance" />
-        <x-stat-card label="Credit balance" :value="wedo_money((float) $client->credit_balance)" icon="credit-card" hint="Available credit" />
+        <x-stat-card label="Lifetime paid" :value="wedo_money($lifetime, $currency)" icon="currency" hint="Approved payments" />
+        <x-stat-card label="Outstanding" :value="wedo_money($outstanding, $currency)" icon="invoice" hint="Unpaid balance" />
+        <x-stat-card label="Credit balance" :value="wedo_money((float) $client->credit_balance, $currency)" icon="credit-card" hint="Available credit" />
         <x-stat-card label="Active services" :value="$services->where('status', 'active')->count()" icon="box" hint="Hosting accounts" />
     </div>
 
@@ -121,7 +123,7 @@ new #[Title('Client details')] class extends Component
                                         <td>{{ $service->product?->name ?? '—' }}</td>
                                         <td><x-badge :color="$service->statusColor()">{{ $service->statusLabel() }}</x-badge></td>
                                         <td>{{ $service->next_due_date?->format('M j, Y') ?? '—' }}</td>
-                                        <td class="text-right font-semibold">{{ wedo_money((float) $service->amount) }}</td>
+                                        <td class="text-right font-semibold">{{ wedo_money((float) $service->amount, $currency) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

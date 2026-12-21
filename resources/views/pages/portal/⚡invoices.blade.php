@@ -11,6 +11,7 @@ new #[Title('My invoices')] class extends Component
     public function with(): array
     {
         $client = auth()->user()->client;
+        $currency = strtoupper((string) ($client->currency ?: wedo_default_currency()));
         $query = $client->invoices()->latest('issue_date');
 
         if ($this->status !== 'all') {
@@ -28,8 +29,9 @@ new #[Title('My invoices')] class extends Component
                 'unpaid' => $client->invoices()->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->count(),
                 'paid' => $client->invoices()->where('status', 'paid')->count(),
             ],
-            'balance' => (float) $client->invoices()->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('total')
-                - (float) $client->invoices()->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('amount_paid'),
+            'currency' => $currency,
+            'balance' => (float) $client->invoices()->where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('total')
+                - (float) $client->invoices()->where('currency', $currency)->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])->sum('amount_paid'),
         ];
     }
 }; ?>
@@ -38,7 +40,7 @@ new #[Title('My invoices')] class extends Component
     <x-page-header title="Invoices" subtitle="View, download and pay your hosting invoices." eyebrow="Billing">
         <x-slot:actions>
             <span class="rounded-xl border border-ink-200 bg-white px-4 py-2 text-sm">
-                Balance due <span class="ml-1 font-bold text-ink-900">{{ wedo_money($balance) }}</span>
+                Balance due <span class="ml-1 font-bold text-ink-900">{{ wedo_money($balance, $currency) }}</span>
             </span>
         </x-slot:actions>
     </x-page-header>

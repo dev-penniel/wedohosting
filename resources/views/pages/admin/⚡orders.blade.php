@@ -36,7 +36,7 @@ new #[Title('Orders')] class extends Component
                 'active' => Order::where('status', 'active')->count(),
                 'cancelled' => Order::where('status', 'cancelled')->count(),
             ],
-            'revenue' => (float) Order::where('status', 'active')->sum('total'),
+            'revenue' => (float) Order::where('currency', wedo_default_currency())->where('status', 'active')->sum('total'),
         ];
     }
 }; ?>

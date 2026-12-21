@@ -90,7 +90,7 @@ new #[Title('Invoice details')] class extends Component
         SendTemplateEmailJob::dispatch('invoice_created', $invoice->client->email, [
             'client_name' => $invoice->client->fullName(),
             'invoice_number' => $invoice->number,
-            'invoice_total' => number_format((float) $invoice->total, 2),
+            'invoice_total' => wedo_money((float) $invoice->total, $invoice->currency),
             'due_date' => $invoice->due_date?->format('M j, Y'),
             'company_name' => Setting::get('company_name', 'WEDO Hosting'),
         ]);

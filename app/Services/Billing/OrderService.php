@@ -56,7 +56,7 @@ class OrderService
                 'subtotal' => $subtotal,
                 'tax' => $tax,
                 'total' => round($subtotal + $tax, 2),
-                'currency' => $options['currency'] ?? $client->currency ?? 'NGN',
+                'currency' => strtoupper((string) ($options['currency'] ?? $client->currency ?? wedo_default_currency())),
                 'notes' => $options['notes'] ?? null,
                 'ip_address' => request()->ip(),
                 'placed_at' => now(),
@@ -118,7 +118,7 @@ class OrderService
         SendTemplateEmailJob::dispatch('order_confirmation', $order->client->email, [
             'client_name' => $order->client->fullName(),
             'order_number' => $order->number,
-            'order_total' => number_format((float) $order->total, 2),
+            'order_total' => wedo_money((float) $order->total, $order->currency),
         ]);
 
         $this->completeIfProvisioned($order);

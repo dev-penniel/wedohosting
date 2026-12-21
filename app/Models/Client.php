@@ -91,9 +91,13 @@ class Client extends Model
 
     public function outstandingBalance(): float
     {
+        $currency = strtoupper((string) ($this->currency ?: wedo_default_currency()));
+
         return (float) $this->invoices()
+            ->where('currency', $currency)
             ->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])
             ->sum('total') - (float) $this->invoices()
+            ->where('currency', $currency)
             ->whereIn('status', ['unpaid', 'partially_paid', 'overdue'])
             ->sum('amount_paid');
     }

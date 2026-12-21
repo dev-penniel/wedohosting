@@ -56,7 +56,7 @@ return new class extends Migration
             $table->decimal('tax_total', 12, 2)->default(0);
             $table->decimal('total', 12, 2)->default(0);
             $table->decimal('amount_paid', 12, 2)->default(0);
-            $table->string('currency', 3)->default('NGN');
+            $table->string('currency', 3)->default('ZAR');
             $table->text('notes')->nullable();
             $table->timestamps();
         });
@@ -82,7 +82,7 @@ return new class extends Migration
             $table->string('transaction_id')->nullable()->unique();
             $table->string('method')->default('manual');
             $table->decimal('amount', 12, 2)->default(0);
-            $table->string('currency', 3)->default('NGN');
+            $table->string('currency', 3)->default('ZAR');
             $table->decimal('fee', 12, 2)->default(0);
             $table->string('status')->default('pending');
             $table->timestamp('paid_at')->nullable();

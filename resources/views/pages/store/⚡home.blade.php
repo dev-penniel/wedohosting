@@ -4,6 +4,7 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Models\TldPrice;
 use App\Services\Registrar\RegistrarManager;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -16,6 +17,8 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
 
     public bool $searched = false;
 
+    public bool $searchFailed = false;
+
     public function mount(): void
     {
         if (request()->filled('domain')) {
@@ -24,21 +27,44 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
         }
     }
 
+    protected function normaliseSearchTerm(): string
+    {
+        $value = strtolower(trim($this->search));
+        $value = preg_replace('#^https?://#i', '', $value) ?? $value;
+        $value = explode('/', $value)[0];
+        $value = explode('.', $value)[0];
+
+        return trim(preg_replace('/[^a-z0-9-]/', '', $value) ?? '', '-');
+    }
+
     public function searchDomain(RegistrarManager $registrars): void
     {
-        $term = strtolower(trim($this->search));
-        $term = preg_replace('/\.[a-z]{2,}$/', '', $term);
-        $term = preg_replace('/[^a-z0-9\-]/', '', $term);
+        $this->resetErrorBag('search');
+        $this->searchFailed = false;
 
-        if (strlen($term) < 2) {
-            $this->addError('search', 'Enter at least 2 characters for the domain name.');
+        $term = $this->normaliseSearchTerm();
+
+        if (strlen($term) < 2 || strlen($term) > 63) {
+            $this->addError('search', 'Enter a domain name of 2 to 63 characters using letters, numbers or hyphens.');
 
             return;
         }
 
-        $this->validate(['search' => 'required|min:2|max:63']);
-        $this->results = $registrars->search($term);
-        $this->searched = true;
+        try {
+            $this->results = $registrars->search($term);
+            $this->searched = true;
+        } catch (\Throwable $e) {
+            $this->results = [];
+            $this->searched = false;
+            $this->searchFailed = true;
+            $this->addError('search', 'Domain search is temporarily unavailable. Please try again.');
+
+            Log::error('Storefront domain search failed', [
+                'term' => $term,
+                'error' => $e->getMessage(),
+                'exception' => $e::class,
+            ]);
+        }
     }
 
     public function with(): array
@@ -101,27 +127,38 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
 
                     <form wire:submit="searchDomain" class="mt-5 flex flex-col gap-2 sm:flex-row">
                         <input wire:model="search" type="text" placeholder="yourbrand" class="wedo-input" autocomplete="off">
-                        <button type="submit" class="wedo-btn-primary shrink-0">
+                        <button type="submit" class="wedo-btn-primary shrink-0 disabled:cursor-not-allowed disabled:opacity-60" wire:loading.attr="disabled" wire:target="searchDomain">
                             <span wire:loading.remove wire:target="searchDomain">Search</span>
                             <span wire:loading wire:target="searchDomain">Searching…</span>
                         </button>
                     </form>
                     @error('search') <p class="mt-2 text-xs font-medium text-red-600">{{ $message }}</p> @enderror
 
+                    @if ($searchFailed)
+                        <p class="mt-3 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">Domain search is temporarily unavailable. Please try again.</p>
+                    @endif
+
                     @if ($searched)
                         <div class="mt-5 max-h-72 space-y-2 overflow-y-auto pr-1">
                             @foreach ($results as $result)
+                                @php
+                                    $isAvailable = $result['available'] ?? null;
+                                @endphp
                                 <div class="flex items-center justify-between gap-3 rounded-xl border border-ink-100 px-3.5 py-2.5">
                                     <div class="min-w-0">
                                         <p class="truncate text-sm font-semibold text-ink-900">{{ $result['domain'] }}</p>
-                                        <p class="text-[11px] {{ $result['available'] ? 'text-emerald-600' : 'text-red-500' }}">
-                                            {{ $result['available'] ? 'Available' : 'Taken' }}
-                                        </p>
+                                        @if ($isAvailable === true)
+                                            <p class="text-[11px] text-emerald-600">Available</p>
+                                        @elseif ($isAvailable === false)
+                                            <p class="text-[11px] text-red-500">Taken</p>
+                                        @else
+                                            <p class="text-[11px] text-amber-600">Could not verify availability</p>
+                                        @endif
                                     </div>
                                     <div class="flex items-center gap-2">
                                         <span class="text-sm font-semibold">{{ wedo_money($result['register_price']) }}</span>
-                                        @if ($result['available'])
-                                            <a href="{{ route('store.domains', ['domain' => $result['domain']]) }}" class="wedo-btn-dark wedo-btn-sm">Buy</a>
+                                        @if ($isAvailable === true)
+                                            <a href="{{ route('store.domain-checkout', $result['domain']) }}" class="wedo-btn-dark wedo-btn-sm">Buy</a>
                                         @endif
                                     </div>
                                 </div>

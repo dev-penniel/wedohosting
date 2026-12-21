@@ -7,16 +7,20 @@ use App\Services\AuditLogger;
 use App\Services\Registrar\RegistrarManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class RegisterDomainJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
-
-    public int $backoff = 120;
+    /**
+     * Domain registrations debit the reseller balance, so never blind-retry after
+     * an ambiguous failure. Failures stay on the domain notes for manual review.
+     */
+    public int $tries = 1;
 
     public function __construct(public int $domainId) {}
 
@@ -24,9 +28,51 @@ class RegisterDomainJob implements ShouldQueue
     {
         $domain = Domain::with(['registrar', 'client'])->find($this->domainId);
 
-        if (! $domain || ! $domain->registrar) {
+        if (! $domain) {
             return;
         }
+
+        if ($domain->status === 'active') {
+            Log::info('Domain registration skipped: domain already active', [
+                'domain_id' => $domain->id,
+                'domain' => $domain->domain,
+            ]);
+
+            return;
+        }
+
+        if (! $domain->registrar) {
+            Log::warning('Domain registration skipped: no registrar assigned', ['domain_id' => $domain->id, 'domain' => $domain->domain]);
+
+            return;
+        }
+
+        if (! $domain->client) {
+            Log::warning('Domain registration skipped: no client assigned', ['domain_id' => $domain->id, 'domain' => $domain->domain]);
+
+            return;
+        }
+
+        $lock = Cache::lock('domain-register:'.$domain->id, 300);
+
+        if (! $lock->get()) {
+            Log::warning('Domain registration skipped: already in progress', [
+                'domain_id' => $domain->id,
+                'domain' => $domain->domain,
+            ]);
+
+            return;
+        }
+
+        $started = microtime(true);
+        $context = [
+            'domain_id' => $domain->id,
+            'domain' => $domain->domain,
+            'registrar_id' => $domain->registrar->id,
+            'driver' => $domain->registrar->driver,
+        ];
+
+        Log::info('Domain registration started', $context + ['years' => 1]);
 
         try {
             $result = $registrars->driver($domain->registrar)->register($domain->domain, 1, [
@@ -55,12 +101,37 @@ class RegisterDomainJob implements ShouldQueue
                 'transfer_secret' => $domain->transfer_secret,
             ]);
 
-            AuditLogger::record('domain.registered', $domain, 'Domain registered via '.$domain->registrar->name, ['result' => $result]);
+            Log::info('Domain registration completed', $context + [
+                'status' => $domain->status,
+                'remote_status' => $remoteStatus,
+                'expiry_date' => $expiresAt->toDateString(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            AuditLogger::record('domain.registered', $domain, 'Domain registered via '.$domain->registrar->name, [
+                'success' => $result['success'] ?? true,
+                'status' => $result['status'] ?? null,
+                'expires_at' => $result['expires_at'] ?? null,
+            ]);
         } catch (\Throwable $e) {
-            Log::error('Domain registration failed', ['domain' => $domain->id, 'error' => $e->getMessage()]);
-            $domain->update(['notes' => trim(($domain->notes ? $domain->notes."\n" : '').'Registration error: '.$e->getMessage())]);
+            $outcomeUnknown = $e->getPrevious() instanceof ConnectionException;
+
+            Log::error('Domain registration failed', $context + [
+                'error' => $e->getMessage(),
+                'exception' => $e::class,
+                'outcome_unknown' => $outcomeUnknown,
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            $note = $outcomeUnknown
+                ? 'Registration outcome unknown (timeout/connection error; check the registrar before retrying): '.$e->getMessage()
+                : 'Registration error: '.$e->getMessage();
+
+            $domain->update(['notes' => trim(($domain->notes ? $domain->notes."\n" : '').$note)]);
 
             throw $e;
+        } finally {
+            $lock->release();
         }
     }
 }

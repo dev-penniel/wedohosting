@@ -3,7 +3,9 @@
 namespace App\Services\Registrar;
 
 use App\Models\Registrar;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class NamecheapRegistrar implements RegistrarDriver
 {
@@ -29,25 +31,93 @@ class NamecheapRegistrar implements RegistrarDriver
 
     protected function call(string $command, array $params = []): array
     {
-        $response = Http::timeout(30)
-            ->asForm()
-            ->get($this->endpoint(), array_merge($this->baseParams($command), $params));
+        $started = microtime(true);
+
+        try {
+            $response = Http::timeout(30)
+                ->connectTimeout(10)
+                ->asForm()
+                ->get($this->endpoint(), array_merge($this->baseParams($command), $params));
+        } catch (ConnectionException $e) {
+            Log::warning('Namecheap request failed', [
+                'registrar_id' => $this->registrar->id,
+                'command' => $command,
+                'error' => $e->getMessage(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            throw new \RuntimeException('Could not reach Namecheap: '.$e->getMessage(), 0, $e);
+        }
 
         if ($response->failed()) {
+            Log::warning('Namecheap HTTP error', [
+                'registrar_id' => $this->registrar->id,
+                'command' => $command,
+                'http_status' => $response->status(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
             throw new \RuntimeException('Namecheap API returned HTTP '.$response->status());
         }
 
         $xml = @simplexml_load_string($response->body());
 
         if ($xml === false) {
+            Log::warning('Namecheap response parse failed', [
+                'registrar_id' => $this->registrar->id,
+                'command' => $command,
+                'http_status' => $response->status(),
+            ]);
+
             throw new \RuntimeException('Unable to parse Namecheap response.');
         }
 
         if (strtolower((string) $xml['Status']) !== 'ok') {
-            throw new \RuntimeException((string) ($xml->Errors->Error[0] ?? 'Unknown Namecheap error'));
+            $error = (string) ($xml->Errors->Error[0] ?? 'Unknown Namecheap error');
+
+            Log::warning('Namecheap API error', [
+                'registrar_id' => $this->registrar->id,
+                'command' => $command,
+                'http_status' => $response->status(),
+                'reason' => $error,
+            ]);
+
+            throw new \RuntimeException($error);
         }
 
         return json_decode(json_encode($xml), true) ?: [];
+    }
+
+    protected function availabilityRow(string $domain, array $attrs): array
+    {
+        if (! array_key_exists('Available', $attrs)) {
+            return $this->availabilityUnavailable($domain);
+        }
+
+        $available = filter_var($attrs['Available'], FILTER_VALIDATE_BOOLEAN);
+
+        return [
+            'domain' => strtolower($attrs['Domain'] ?? $domain),
+            'available' => $available,
+            'premium' => filter_var($attrs['IsPremiumName'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'price' => (float) ($attrs['PremiumRegistrationPrice'] ?? 0) ?: null,
+            'status' => $available ? 'AVAILABLE' : 'NOTAVAILABLE',
+            'error' => false,
+            'message' => $available ? 'Domain is available.' : 'Domain is already registered.',
+        ];
+    }
+
+    protected function availabilityUnavailable(string $domain): array
+    {
+        return [
+            'domain' => $domain,
+            'available' => null,
+            'premium' => false,
+            'price' => null,
+            'status' => 'ERROR',
+            'error' => true,
+            'message' => 'Availability check unavailable.',
+        ];
     }
 
     public function checkAvailability(string $domain): array
@@ -56,12 +126,66 @@ class NamecheapRegistrar implements RegistrarDriver
         $domainResult = $result['CommandResponse']['DomainCheckResult'] ?? [];
         $attrs = $domainResult['@attributes'] ?? $domainResult;
 
-        return [
-            'domain' => $domain,
-            'available' => filter_var($attrs['Available'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            'premium' => filter_var($attrs['IsPremiumName'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            'price' => (float) ($attrs['PremiumRegistrationPrice'] ?? 0) ?: null,
-        ];
+        return $this->availabilityRow($domain, $attrs);
+    }
+
+    public function checkAvailabilityMany(array $domains): array
+    {
+        $domains = array_values(array_unique(array_filter(array_map(fn ($domain) => strtolower(trim((string) $domain)), $domains))));
+
+        if ($domains === []) {
+            return [];
+        }
+
+        $started = microtime(true);
+
+        try {
+            // Namecheap accepts multiple domains in a single DomainList request.
+            $result = $this->call('namecheap.domains.check', ['DomainList' => implode(',', $domains)]);
+        } catch (\Throwable $e) {
+            Log::warning('Namecheap batch availability failed', [
+                'registrar_id' => $this->registrar->id,
+                'domains' => count($domains),
+                'error' => $e->getMessage(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            return array_map(fn ($domain) => $this->availabilityUnavailable($domain), $domains);
+        }
+
+        $rows = $result['CommandResponse']['DomainCheckResult'] ?? [];
+
+        if (isset($rows['@attributes'])) {
+            $rows = [$rows];
+        }
+
+        $byDomain = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $attrs = $row['@attributes'] ?? $row;
+            $name = strtolower((string) ($attrs['Domain'] ?? ''));
+
+            if ($name !== '') {
+                $byDomain[$name] = $this->availabilityRow($name, $attrs);
+            }
+        }
+
+        $results = array_map(
+            fn ($domain) => $byDomain[$domain] ?? $this->availabilityUnavailable($domain),
+            $domains
+        );
+
+        Log::info('Namecheap availability checked', [
+            'registrar_id' => $this->registrar->id,
+            'domains' => count($domains),
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+        ]);
+
+        return $results;
     }
 
     protected function contactParams(array $contact): array

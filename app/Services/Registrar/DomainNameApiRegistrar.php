@@ -3,10 +3,13 @@
 namespace App\Services\Registrar;
 
 use App\Models\Registrar;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -39,20 +42,22 @@ class DomainNameApiRegistrar implements RegistrarDriver
             : 'https://api.domainresellerapi.com/api/v1';
     }
 
-    protected function client(): PendingRequest
+    /** Availability lookups are short and run concurrently, so use a tighter timeout. */
+    protected const SEARCH_TIMEOUT = 10;
+
+    protected const CONNECT_TIMEOUT = 5;
+
+    protected function authHeaders(): array
     {
-        return Http::withHeaders([
+        return [
             'X-API-KEY' => (string) $this->registrar->api_key,
             '__reseller' => (string) $this->registrar->username,
             'Accept' => 'application/json',
             'X-Correlation-ID' => (string) Str::uuid(),
-        ])->timeout(30)->acceptJson();
+        ];
     }
 
-    /**
-     * @throws \RuntimeException
-     */
-    protected function request(string $method, string $path, array $payload = [], array $query = []): array
+    protected function assertCredentials(): void
     {
         if (blank($this->registrar->api_key)) {
             throw new \RuntimeException('DomainNameAPI API key is not configured.');
@@ -61,6 +66,22 @@ class DomainNameApiRegistrar implements RegistrarDriver
         if (blank($this->registrar->username)) {
             throw new \RuntimeException('DomainNameAPI reseller ID is not configured.');
         }
+    }
+
+    protected function client(): PendingRequest
+    {
+        return Http::withHeaders($this->authHeaders())
+            ->connectTimeout(self::CONNECT_TIMEOUT)
+            ->timeout(30)
+            ->acceptJson();
+    }
+
+    /**
+     * @throws \RuntimeException
+     */
+    protected function request(string $method, string $path, array $payload = [], array $query = []): array
+    {
+        $this->assertCredentials();
 
         $url = $this->baseUrl().'/'.ltrim($path, '/');
 
@@ -69,12 +90,39 @@ class DomainNameApiRegistrar implements RegistrarDriver
         }
 
         $options = $payload === [] ? [] : ['json' => $payload];
+        $domain = $payload['domainName'] ?? $query['domainName'] ?? null;
+        $started = microtime(true);
 
         // Never auto-retry writes: registration and renewal debit the reseller balance.
-        $response = $this->client()->send($method, $url, $options);
+        try {
+            $response = $this->client()->send($method, $url, $options);
+        } catch (ConnectionException $e) {
+            Log::warning('DomainNameAPI request failed', [
+                'registrar_id' => $this->registrar->id,
+                'method' => $method,
+                'path' => $path,
+                'domain' => $domain,
+                'error' => $e->getMessage(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            throw new \RuntimeException('Could not reach DomainNameAPI: '.$e->getMessage(), 0, $e);
+        }
 
         if ($response->failed()) {
-            throw new \RuntimeException($this->errorMessage($response));
+            $message = $this->errorMessage($response);
+
+            Log::warning('DomainNameAPI request failed', [
+                'registrar_id' => $this->registrar->id,
+                'method' => $method,
+                'path' => $path,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+                'reason' => $message,
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            throw new \RuntimeException($message);
         }
 
         if ($response->status() === 204 || trim($response->body()) === '') {
@@ -84,11 +132,31 @@ class DomainNameApiRegistrar implements RegistrarDriver
         $data = $response->json();
 
         if (! is_array($data)) {
+            Log::warning('DomainNameAPI unexpected response', [
+                'registrar_id' => $this->registrar->id,
+                'method' => $method,
+                'path' => $path,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+            ]);
+
             throw new \RuntimeException('DomainNameAPI returned an unexpected response.');
         }
 
         if (($data['success'] ?? true) === false) {
-            throw new \RuntimeException($this->payloadError($data));
+            $message = $this->payloadError($data);
+
+            Log::warning('DomainNameAPI API error', [
+                'registrar_id' => $this->registrar->id,
+                'method' => $method,
+                'path' => $path,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+                'reason' => $message,
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            throw new \RuntimeException($message);
         }
 
         return $data;
@@ -158,12 +226,22 @@ class DomainNameApiRegistrar implements RegistrarDriver
         return $fallback ?: 'DomainNameAPI request failed.';
     }
 
-    public function checkAvailability(string $domain): array
+    protected function availabilityResult(string $domain, array $data): array
     {
-        $data = $this->request('POST', 'domains/search', ['domainName' => $domain]);
-        $info = $data['info'] ?? [];
-        $status = strtoupper((string) ($info['status'] ?? ''));
-        $available = $status === 'AVAILABLE';
+        $info = is_array($data['info'] ?? null) ? $data['info'] : [];
+        $status = strtoupper(trim((string) ($info['status'] ?? '')));
+
+        $available = match (true) {
+            $status === 'AVAILABLE' => true,
+            in_array($status, ['NOTAVAILABLE', 'UNAVAILABLE', 'TAKEN', 'REGISTERED'], true) => false,
+            default => null,
+        };
+
+        $message = match (true) {
+            $available === true => 'Domain is available.',
+            $available === false => (string) (($info['reason'] ?? $data['reason'] ?? '') ?: 'Domain is not available.'),
+            default => 'Availability check returned an unknown status.',
+        };
 
         return [
             'domain' => $info['domainName'] ?? $domain,
@@ -171,12 +249,162 @@ class DomainNameApiRegistrar implements RegistrarDriver
             'premium' => (bool) ($info['isPremium'] ?? false),
             'price' => isset($info['price']) ? (float) $info['price'] : null,
             'currency' => $info['currency'] ?? null,
-            'status' => $status,
+            'status' => $status ?: 'UNKNOWN',
+            'error' => $available === null,
             'requires_documents' => (bool) ($info['isDocumentRequired'] ?? false),
-            'message' => $available
-                ? 'Domain is available.'
-                : ((string) (($info['reason'] ?? $data['reason'] ?? '') ?: 'Domain is not available.')),
+            'message' => $message,
         ];
+    }
+
+    protected function availabilityUnavailable(string $domain, string $message = 'Availability check unavailable.'): array
+    {
+        return [
+            'domain' => $domain,
+            'available' => null,
+            'premium' => false,
+            'price' => null,
+            'currency' => null,
+            'status' => 'ERROR',
+            'error' => true,
+            'requires_documents' => false,
+            'message' => $message,
+        ];
+    }
+
+    protected function parseAvailabilityResponse(string $domain, Response $response): array
+    {
+        $data = $response->json();
+
+        if ($response->failed()) {
+            $reason = $this->errorMessage($response);
+
+            Log::warning('Domain availability check failed', [
+                'registrar_id' => $this->registrar->id,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+                'reason' => $reason,
+            ]);
+
+            return $this->availabilityUnavailable($domain);
+        }
+
+        if (! is_array($data)) {
+            Log::warning('Domain availability check returned an unexpected response', [
+                'registrar_id' => $this->registrar->id,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+            ]);
+
+            return $this->availabilityUnavailable($domain);
+        }
+
+        if (($data['success'] ?? true) === false) {
+            Log::warning('Domain availability check API error', [
+                'registrar_id' => $this->registrar->id,
+                'domain' => $domain,
+                'http_status' => $response->status(),
+                'reason' => $this->payloadError($data),
+            ]);
+
+            return $this->availabilityUnavailable($domain);
+        }
+
+        $result = $this->availabilityResult($domain, $data);
+
+        if (($result['available'] ?? null) === null) {
+            Log::warning('Domain availability check returned an unknown status', [
+                'registrar_id' => $this->registrar->id,
+                'domain' => $domain,
+                'status' => $result['status'] ?? null,
+            ]);
+        }
+
+        return $result;
+    }
+
+    public function checkAvailability(string $domain): array
+    {
+        $data = $this->request('POST', 'domains/search', ['domainName' => $domain]);
+
+        return $this->availabilityResult($domain, $data);
+    }
+
+    public function checkAvailabilityMany(array $domains): array
+    {
+        $domains = array_values(array_unique(array_filter(array_map(
+            fn ($domain) => strtolower(trim((string) $domain)),
+            $domains
+        ))));
+
+        if ($domains === []) {
+            return [];
+        }
+
+        $this->assertCredentials();
+
+        $url = $this->baseUrl().'/domains/search';
+        $started = microtime(true);
+
+        try {
+            $responses = Http::pool(function (Pool $pool) use ($domains, $url) {
+                $requests = [];
+
+                foreach ($domains as $domain) {
+                    $requests[$domain] = $pool->as($domain)
+                        ->withHeaders($this->authHeaders())
+                        ->acceptJson()
+                        ->asJson()
+                        ->connectTimeout(self::CONNECT_TIMEOUT)
+                        ->timeout(self::SEARCH_TIMEOUT)
+                        ->post($url, ['domainName' => $domain]);
+                }
+
+                return $requests;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Domain availability batch failed', [
+                'registrar_id' => $this->registrar->id,
+                'domains' => count($domains),
+                'error' => $e->getMessage(),
+                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            ]);
+
+            return array_map(fn ($domain) => $this->availabilityUnavailable($domain), $domains);
+        }
+
+        $results = [];
+
+        foreach ($domains as $domain) {
+            $response = $responses[$domain] ?? null;
+
+            if ($response instanceof Response) {
+                $results[] = $this->parseAvailabilityResponse($domain, $response);
+            } else {
+                $error = $response instanceof \Throwable ? $response->getMessage() : 'No response received.';
+
+                Log::warning('Domain availability request failed', [
+                    'registrar_id' => $this->registrar->id,
+                    'domain' => $domain,
+                    'error' => $error,
+                ]);
+
+                $results[] = $this->availabilityUnavailable($domain);
+            }
+        }
+
+        $available = count(array_filter($results, fn ($result) => ($result['available'] ?? null) === true));
+        $taken = count(array_filter($results, fn ($result) => ($result['available'] ?? null) === false));
+
+        Log::info('Domain availability batch checked', [
+            'registrar_id' => $this->registrar->id,
+            'domains' => count($domains),
+            'available' => $available,
+            'unavailable' => $taken,
+            'errors' => count($domains) - $available - $taken,
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+        ]);
+
+        return $results;
     }
 
     public function register(string $domain, int $years, array $contact = []): array

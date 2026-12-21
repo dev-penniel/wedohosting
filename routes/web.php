@@ -18,6 +18,9 @@ Route::get('/dashboard', function () {
 })->middleware(['auth', 'verified'])->name('dashboard');
 Route::livewire('/hosting', 'pages::store.hosting')->name('store.hosting');
 Route::livewire('/domains', 'pages::store.domains')->name('store.domains');
+Route::livewire('/domains/register/{domain}', 'pages::store.domain-checkout')
+    ->where('domain', '[A-Za-z0-9._-]+')
+    ->name('store.domain-checkout');
 Route::livewire('/contact', 'pages::store.contact')->name('store.contact');
 Route::livewire('/order/{slug}', 'pages::store.checkout')->name('store.checkout');
 

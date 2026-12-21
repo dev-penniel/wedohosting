@@ -19,8 +19,15 @@ class SandboxRegistrar implements RegistrarDriver
             'available' => ! $taken,
             'premium' => false,
             'price' => null,
+            'status' => $taken ? 'NOTAVAILABLE' : 'AVAILABLE',
+            'error' => false,
             'message' => $taken ? 'Domain is already registered.' : 'Domain is available.',
         ];
+    }
+
+    public function checkAvailabilityMany(array $domains): array
+    {
+        return array_map(fn (string $domain) => $this->checkAvailability($domain), array_values($domains));
     }
 
     public function register(string $domain, int $years, array $contact = []): array

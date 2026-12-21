@@ -44,6 +44,32 @@ test('registrar manager resolves the domainnameapi driver', function () {
     expect(app(RegistrarManager::class)->driver($registrar))->toBeInstanceOf(DomainNameApiRegistrar::class);
 });
 
+test('availability checks use generous configurable timeouts and retry attempts', function () {
+    expect((int) config('services.domain_registrar.availability_timeout'))->toBe(45);
+    expect((int) config('services.domain_registrar.availability_connect_timeout'))->toBe(15);
+    expect((int) config('services.domain_registrar.availability_attempts'))->toBe(3);
+
+    config([
+        'services.domain_registrar.availability_timeout' => 90,
+        'services.domain_registrar.availability_connect_timeout' => 20,
+        'services.domain_registrar.availability_attempts' => 4,
+    ]);
+
+    $driver = app(RegistrarManager::class)->driver(dnaRegistrar());
+
+    $timeout = new ReflectionMethod($driver, 'availabilityTimeout');
+    $connectTimeout = new ReflectionMethod($driver, 'availabilityConnectTimeout');
+    $attempts = new ReflectionMethod($driver, 'availabilityAttempts');
+
+    $timeout->setAccessible(true);
+    $connectTimeout->setAccessible(true);
+    $attempts->setAccessible(true);
+
+    expect($timeout->invoke($driver))->toBe(90);
+    expect($connectTimeout->invoke($driver))->toBe(20);
+    expect($attempts->invoke($driver))->toBe(4);
+});
+
 test('admin can configure a domainnameapi registrar with encrypted credentials', function () {
     $admin = dnaAdmin();
 

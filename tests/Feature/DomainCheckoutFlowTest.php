@@ -18,11 +18,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 
 beforeEach(function () {
     $this->seed();
     Queue::fake([SendTemplateEmailJob::class]);
+    Sleep::fake();
 });
 
 function flowRegistrar(array $overrides = []): Registrar
@@ -216,7 +218,63 @@ test('storefront domain search does not mark failed checks as available', functi
     expect($results['failedbrand.com']['error'])->toBeTrue();
     expect($results['failedbrand.net']['available'])->toBeTrue();
 
-    Http::assertSentCount(2);
+    // The failed TLD is retried twice; the successful TLD only once.
+    Http::assertSentCount(4);
+    Sleep::assertSleptTimes(2);
+});
+
+test('storefront search recovers from temporary registrar failures instead of reporting unknown', function () {
+    flowRegistrar();
+    flowTld('com');
+    flowTld('net');
+
+    $calls = ['recoverbrand.com' => 0, 'recoverbrand.net' => 0];
+
+    Http::fake(function ($request) use (&$calls) {
+        $domain = (string) ($request['domainName'] ?? '');
+        $calls[$domain] = ($calls[$domain] ?? 0) + 1;
+
+        if ($domain === 'recoverbrand.com' && $calls[$domain] === 1) {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        }
+
+        if ($domain === 'recoverbrand.net' && $calls[$domain] === 1) {
+            return Http::response([
+                'success' => false,
+                'error' => ['code' => 'E503', 'message' => 'Service temporarily unavailable'],
+            ], 503);
+        }
+
+        return Http::response([
+            'success' => true,
+            'info' => [
+                'domainName' => $domain,
+                'status' => $domain === 'recoverbrand.com' ? 'AVAILABLE' : 'NOTAVAILABLE',
+                'reason' => $domain === 'recoverbrand.com' ? null : 'Domain exists',
+                'isPremium' => false,
+                'isDocumentRequired' => false,
+            ],
+        ], 200);
+    });
+
+    $component = Livewire::test('pages::store.domains')
+        ->set('search', 'recoverbrand')
+        ->call('searchDomain')
+        ->assertHasNoErrors()
+        ->assertSee('Available now')
+        ->assertSee('Already registered')
+        ->assertDontSee('Could not verify availability');
+
+    $results = collect($component->get('results'))->keyBy('domain');
+
+    expect($results['recoverbrand.com']['available'])->toBeTrue();
+    expect($results['recoverbrand.net']['available'])->toBeFalse();
+    expect($calls)->toBe(['recoverbrand.com' => 2, 'recoverbrand.net' => 2]);
+
+    // Both TLDs failed once and were retried together, without losing either result.
+    // (The fake does not record the request that threw a connection exception.)
+    Http::assertSentCount(3);
+    Sleep::assertSleptTimes(1);
 });
 
 test('storefront domain search reports missing registrar without marking names available', function () {
@@ -296,6 +354,98 @@ test('domainnameapi batch availability checks each unique domain once and preser
     Http::assertSentCount(2);
 });
 
+test('domainnameapi batch retries only failed domains and waits for every result', function () {
+    $registrar = flowRegistrar();
+    $calls = ['slow.example.test' => 0, 'quick.example.test' => 0];
+
+    Http::fake(function ($request) use (&$calls) {
+        $domain = (string) ($request['domainName'] ?? '');
+        $calls[$domain]++;
+
+        if ($domain === 'slow.example.test' && $calls[$domain] === 1) {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        }
+
+        return Http::response([
+            'success' => true,
+            'info' => [
+                'domainName' => $domain,
+                'status' => $domain === 'slow.example.test' ? 'NOTAVAILABLE' : 'AVAILABLE',
+                'isPremium' => false,
+                'isDocumentRequired' => false,
+            ],
+        ], 200);
+    });
+
+    $results = app(RegistrarManager::class)->driver($registrar)->checkAvailabilityMany([
+        'slow.example.test',
+        'quick.example.test',
+    ]);
+
+    expect(array_column($results, 'domain'))->toBe(['slow.example.test', 'quick.example.test']);
+    expect($results[0]['available'])->toBeFalse();
+    expect($results[1]['available'])->toBeTrue();
+    expect($calls)->toBe(['slow.example.test' => 2, 'quick.example.test' => 1]);
+
+    // The successful lookup was not repeated when the failed one was retried.
+    // (The fake does not record the request that threw a connection exception.)
+    Http::assertSentCount(2);
+    Sleep::assertSleptTimes(1);
+});
+
+test('domainnameapi availability check retries transient failures before returning a result', function () {
+    $registrar = flowRegistrar();
+    $attempts = 0;
+
+    Http::fake(function () use (&$attempts) {
+        $attempts++;
+
+        if ($attempts < 3) {
+            return Http::response([
+                'success' => false,
+                'error' => ['code' => 'E503', 'message' => 'Service temporarily unavailable'],
+            ], 503);
+        }
+
+        return Http::response([
+            'success' => true,
+            'info' => [
+                'domainName' => 'retry.example.test',
+                'status' => 'AVAILABLE',
+                'isPremium' => false,
+                'isDocumentRequired' => false,
+            ],
+        ], 200);
+    });
+
+    $result = app(RegistrarManager::class)->driver($registrar)->checkAvailability('retry.example.test');
+
+    expect($result['available'])->toBeTrue();
+    expect($attempts)->toBe(3);
+    Sleep::assertSleptTimes(2);
+});
+
+test('domainnameapi does not retry non-transient availability errors', function () {
+    $registrar = flowRegistrar();
+    $requests = 0;
+
+    Http::fake(function () use (&$requests) {
+        $requests++;
+
+        return Http::response([
+            'success' => false,
+            'error' => ['code' => 'AUTH', 'message' => 'Invalid API key'],
+        ], 401);
+    });
+
+    $result = app(RegistrarManager::class)->driver($registrar)->checkAvailability('invalid.example.test');
+
+    expect($result['available'])->toBeNull();
+    expect($result['error'])->toBeTrue();
+    expect($requests)->toBe(1);
+    Sleep::assertNeverSlept();
+});
+
 test('domainnameapi batch availability returns unknown results on connection failures', function () {
     $registrar = flowRegistrar();
     $attempts = 0;
@@ -312,7 +462,8 @@ test('domainnameapi batch availability returns unknown results on connection fai
     expect($results[0]['available'])->toBeNull();
     expect($results[0]['error'])->toBeTrue();
     expect($results[0]['status'])->toBe('ERROR');
-    expect($attempts)->toBe(1);
+    expect($attempts)->toBe(3);
+    Sleep::assertSleptTimes(2);
 });
 
 test('availability search logs failures and timings without leaking registrar credentials', function () {
@@ -378,6 +529,128 @@ test('namecheap availability search batches all domains into one request', funct
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => $request['DomainList'] === 'batch-one.com,batch-one.net'
         && $request['ApiKey'] === 'nc-secret-key');
+});
+
+test('namecheap availability retries transient failures and returns every result', function () {
+    $registrar = Registrar::create([
+        'name' => 'Namecheap Retry',
+        'driver' => 'namecheap',
+        'username' => 'nsuser',
+        'api_key' => 'nc-secret-key',
+        'sandbox' => true,
+        'active' => true,
+    ]);
+
+    $requests = 0;
+
+    Http::fake(function () use (&$requests) {
+        $requests++;
+
+        if ($requests === 1) {
+            return Http::response(
+                '<ApiResponse Status="ERROR"><Errors><Error>Too many requests</Error></Errors></ApiResponse>',
+                200,
+            );
+        }
+
+        return Http::response(
+            '<?xml version="1.0"?><ApiResponse Status="OK"><CommandResponse>'
+            .'<DomainCheckResult Domain="retry-one.com" Available="true" IsPremiumName="false"/>'
+            .'<DomainCheckResult Domain="retry-one.net" Available="false" IsPremiumName="false"/>'
+            .'</CommandResponse></ApiResponse>',
+            200,
+        );
+    });
+
+    $results = app(RegistrarManager::class)->driver($registrar)->checkAvailabilityMany([
+        'retry-one.com',
+        'retry-one.net',
+    ]);
+
+    expect($results)->toHaveCount(2);
+    expect($results[0]['available'])->toBeTrue();
+    expect($results[1]['available'])->toBeFalse();
+    expect($requests)->toBe(2);
+    Sleep::assertSleptTimes(1);
+});
+
+test('namecheap batch retries missing domains without repeating resolved lookups', function () {
+    $registrar = Registrar::create([
+        'name' => 'Namecheap Partial',
+        'driver' => 'namecheap',
+        'username' => 'nsuser',
+        'api_key' => 'nc-secret-key',
+        'sandbox' => true,
+        'active' => true,
+    ]);
+
+    Http::fake(function ($request) {
+        $list = (string) ($request['DomainList'] ?? '');
+
+        if ($list === 'partial-one.com,partial-one.net') {
+            return Http::response(
+                '<?xml version="1.0"?><ApiResponse Status="OK"><CommandResponse>'
+                .'<DomainCheckResult Domain="partial-one.com" Available="true" IsPremiumName="false"/>'
+                .'</CommandResponse></ApiResponse>',
+                200,
+            );
+        }
+
+        if ($list === 'partial-one.net') {
+            return Http::response(
+                '<?xml version="1.0"?><ApiResponse Status="OK"><CommandResponse>'
+                .'<DomainCheckResult Domain="partial-one.net" Available="false" IsPremiumName="false"/>'
+                .'</CommandResponse></ApiResponse>',
+                200,
+            );
+        }
+
+        return Http::response('Unexpected request', 500);
+    });
+
+    $results = app(RegistrarManager::class)->driver($registrar)->checkAvailabilityMany([
+        'partial-one.com',
+        'partial-one.net',
+    ]);
+
+    expect($results)->toHaveCount(2);
+    expect($results[0]['available'])->toBeTrue();
+    expect($results[1]['available'])->toBeFalse();
+
+    Http::assertSentCount(2);
+    Http::assertSent(fn ($request) => $request['DomainList'] === 'partial-one.net');
+    Sleep::assertSleptTimes(1);
+});
+
+test('namecheap does not mark malformed availability responses as taken', function () {
+    $registrar = Registrar::create([
+        'name' => 'Namecheap Malformed',
+        'driver' => 'namecheap',
+        'username' => 'nsuser',
+        'api_key' => 'nc-secret-key',
+        'sandbox' => true,
+        'active' => true,
+    ]);
+
+    $requests = 0;
+
+    Http::fake(function () use (&$requests) {
+        $requests++;
+
+        return Http::response(
+            '<?xml version="1.0"?><ApiResponse Status="OK"><CommandResponse>'
+            .'<DomainCheckResult Domain="weird.com" Available="unknown" IsPremiumName="false"/>'
+            .'</CommandResponse></ApiResponse>',
+            200,
+        );
+    });
+
+    $result = app(RegistrarManager::class)->driver($registrar)->checkAvailability('weird.com');
+
+    expect($result['available'])->toBeNull();
+    expect($result['error'])->toBeTrue();
+    expect($requests)->toBe(3);
+    Sleep::assertSleptTimes(2);
 });
 
 test('namecheap availability search returns unknown results when the API fails', function () {
@@ -507,7 +780,7 @@ test('domain checkout blocks orders when the availability re-check fails', funct
         if (str_contains($request->url(), '/domains/search')) {
             $calls++;
 
-            if ($calls === 2) {
+            if ($calls >= 2) {
                 return Http::response('Gateway timeout', 504);
             }
 
@@ -541,8 +814,57 @@ test('domain checkout blocks orders when the availability re-check fails', funct
     expect(Domain::count())->toBe(0);
     expect(User::where('email', 'recheck@example.test')->exists())->toBeFalse();
 
-    Http::assertSentCount(2);
+    // One successful mount lookup plus three attempts during checkout.
+    Http::assertSentCount(4);
+    Sleep::assertSleptTimes(2);
     Http::assertNotSent(fn ($request) => str_contains($request->url(), '/domains/register-with-contacts'));
+});
+
+test('domain checkout completes when a temporary availability failure recovers', function () {
+    flowRegistrar();
+    flowTld('com');
+
+    $calls = 0;
+    Http::fake(function ($request) use (&$calls) {
+        if (str_contains($request->url(), '/domains/search')) {
+            $calls++;
+
+            if ($calls === 2) {
+                return Http::response('Gateway timeout', 504);
+            }
+
+            return Http::response([
+                'success' => true,
+                'info' => [
+                    'domainName' => (string) $request['domainName'],
+                    'status' => 'AVAILABLE',
+                    'isPremium' => false,
+                    'isDocumentRequired' => false,
+                ],
+            ], 200);
+        }
+
+        return Http::response(['success' => true], 200);
+    });
+
+    $component = Livewire::test('pages::store.domain-checkout', ['domain' => 'retrycheckout.com'])
+        ->assertSet('available', true);
+
+    foreach (flowGuestData(['email' => 'retrycheckout@example.test']) as $key => $value) {
+        $component->set($key, $value);
+    }
+
+    $component->call('placeOrder')
+        ->assertHasNoErrors()
+        ->assertRedirect();
+
+    expect(Order::count())->toBe(1);
+    expect(Invoice::count())->toBe(1);
+    expect(Domain::count())->toBe(0);
+
+    // Mount lookup, one failed re-check attempt, then the successful retry.
+    Http::assertSentCount(3);
+    Sleep::assertSleptTimes(1);
 });
 
 test('domain checkout rejects invalid domains and unknown extensions without calling the registrar', function () {

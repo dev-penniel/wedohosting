@@ -9,6 +9,11 @@ interface RegistrarDriver
     /**
      * Check several domains, executing independent requests concurrently where possible.
      *
+     * Implementations must preserve the requested order and return a row for
+     * every unique domain. Transient registrar failures should be retried before
+     * falling back to available => null; unverified domains must never be
+     * reported as available or taken.
+     *
      * @param  array<int, string>  $domains
      * @return array<int, array<string, mixed>>
      */

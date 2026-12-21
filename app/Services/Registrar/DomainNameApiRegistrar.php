@@ -3,6 +3,7 @@
 namespace App\Services\Registrar;
 
 use App\Models\Registrar;
+use App\Services\Registrar\Concerns\RetriesAvailabilityChecks;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
@@ -25,6 +26,8 @@ use Illuminate\Support\Str;
  */
 class DomainNameApiRegistrar implements RegistrarDriver
 {
+    use RetriesAvailabilityChecks;
+
     /** Common ISO country -> international dialing code used to split contact phone numbers. */
     protected const DIALING_CODES = [
         'NG' => '234', 'US' => '1', 'CA' => '1', 'GB' => '44', 'TR' => '90',
@@ -41,11 +44,6 @@ class DomainNameApiRegistrar implements RegistrarDriver
             ? 'https://ote.domainresellerapi.com/api/v1'
             : 'https://api.domainresellerapi.com/api/v1';
     }
-
-    /** Availability lookups are short and run concurrently, so use a tighter timeout. */
-    protected const SEARCH_TIMEOUT = 10;
-
-    protected const CONNECT_TIMEOUT = 5;
 
     protected function authHeaders(): array
     {
@@ -71,8 +69,16 @@ class DomainNameApiRegistrar implements RegistrarDriver
     protected function client(): PendingRequest
     {
         return Http::withHeaders($this->authHeaders())
-            ->connectTimeout(self::CONNECT_TIMEOUT)
+            ->connectTimeout($this->availabilityConnectTimeout())
             ->timeout(30)
+            ->acceptJson();
+    }
+
+    protected function availabilityClient(): PendingRequest
+    {
+        return Http::withHeaders($this->authHeaders())
+            ->connectTimeout($this->availabilityConnectTimeout())
+            ->timeout($this->availabilityTimeout())
             ->acceptJson();
     }
 
@@ -271,62 +277,199 @@ class DomainNameApiRegistrar implements RegistrarDriver
         ];
     }
 
-    protected function parseAvailabilityResponse(string $domain, Response $response): array
+    /**
+     * Evaluate a single availability HTTP response.
+     *
+     * @return array{retryable: bool, result: array<string, mixed>|null, failure: array<string, mixed>|null}
+     */
+    protected function evaluateAvailabilityResponse(string $domain, Response $response): array
     {
-        $data = $response->json();
-
         if ($response->failed()) {
             $reason = $this->errorMessage($response);
 
-            Log::warning('Domain availability check failed', [
-                'registrar_id' => $this->registrar->id,
-                'domain' => $domain,
-                'http_status' => $response->status(),
-                'reason' => $reason,
-            ]);
-
-            return $this->availabilityUnavailable($domain);
+            return [
+                'retryable' => $this->isTransientHttpStatus($response->status()) || $this->isTransientMessage($reason),
+                'result' => null,
+                'failure' => [
+                    'type' => 'http',
+                    'http_status' => $response->status(),
+                    'reason' => $reason,
+                ],
+            ];
         }
 
-        if (! is_array($data)) {
-            Log::warning('Domain availability check returned an unexpected response', [
-                'registrar_id' => $this->registrar->id,
-                'domain' => $domain,
-                'http_status' => $response->status(),
-            ]);
+        $data = $response->json();
 
-            return $this->availabilityUnavailable($domain);
+        if (! is_array($data)) {
+            return [
+                'retryable' => true,
+                'result' => null,
+                'failure' => [
+                    'type' => 'invalid_response',
+                    'http_status' => $response->status(),
+                    'reason' => 'DomainNameAPI returned an unexpected response.',
+                ],
+            ];
         }
 
         if (($data['success'] ?? true) === false) {
-            Log::warning('Domain availability check API error', [
-                'registrar_id' => $this->registrar->id,
-                'domain' => $domain,
-                'http_status' => $response->status(),
-                'reason' => $this->payloadError($data),
-            ]);
+            $reason = $this->payloadError($data);
 
-            return $this->availabilityUnavailable($domain);
+            return [
+                'retryable' => $this->isTransientMessage($reason),
+                'result' => null,
+                'failure' => [
+                    'type' => 'api_error',
+                    'http_status' => $response->status(),
+                    'reason' => $reason,
+                ],
+            ];
         }
 
         $result = $this->availabilityResult($domain, $data);
+        $unknown = ($result['available'] ?? null) === null;
 
-        if (($result['available'] ?? null) === null) {
-            Log::warning('Domain availability check returned an unknown status', [
-                'registrar_id' => $this->registrar->id,
-                'domain' => $domain,
-                'status' => $result['status'] ?? null,
-            ]);
+        return [
+            'retryable' => $unknown,
+            'result' => $result,
+            'failure' => $unknown ? [
+                'type' => 'unknown_status',
+                'http_status' => $response->status(),
+                'reason' => (string) ($result['status'] ?? 'UNKNOWN'),
+            ] : null,
+        ];
+    }
+
+    /**
+     * @return array{retryable: bool, result: array<string, mixed>|null, failure: array<string, mixed>|null}
+     */
+    protected function attemptAvailabilitySearch(string $domain): array
+    {
+        try {
+            $response = $this->availabilityClient()
+                ->asJson()
+                ->post($this->baseUrl().'/domains/search', ['domainName' => $domain]);
+        } catch (\Throwable $e) {
+            return [
+                'retryable' => $this->isTransientThrowable($e),
+                'result' => null,
+                'failure' => [
+                    'type' => $e instanceof ConnectionException ? 'connection' : 'exception',
+                    'http_status' => null,
+                    'reason' => $e->getMessage(),
+                ],
+            ];
         }
 
-        return $result;
+        return $this->evaluateAvailabilityResponse($domain, $response);
+    }
+
+    protected function logAvailabilityRetry(string $domain, int $attempt, int $attempts, array $evaluation, float $started): void
+    {
+        Log::warning('Domain availability check failed; retrying', [
+            'registrar_id' => $this->registrar->id,
+            'domain' => $domain,
+            'attempt' => $attempt,
+            'max_attempts' => $attempts,
+            'retry_in_ms' => $this->availabilityRetryDelayMs($attempt),
+            'http_status' => $evaluation['failure']['http_status'] ?? null,
+            'error' => $evaluation['failure']['reason'] ?? null,
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+        ]);
+    }
+
+    protected function logAvailabilityUnavailable(string $domain, int $attempts, ?array $evaluation, float $started): void
+    {
+        Log::warning('Domain availability check unavailable', [
+            'registrar_id' => $this->registrar->id,
+            'domain' => $domain,
+            'attempts' => $attempts,
+            'http_status' => $evaluation['failure']['http_status'] ?? null,
+            'error' => $evaluation['failure']['reason'] ?? null,
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+        ]);
     }
 
     public function checkAvailability(string $domain): array
     {
-        $data = $this->request('POST', 'domains/search', ['domainName' => $domain]);
+        $this->assertCredentials();
 
-        return $this->availabilityResult($domain, $data);
+        $attempts = $this->availabilityAttempts();
+        $started = microtime(true);
+        $last = null;
+        $used = 0;
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            $used = $attempt;
+
+            if ($attempt > 1) {
+                $this->waitBeforeAvailabilityRetry($attempt - 1);
+            }
+
+            $attemptStarted = microtime(true);
+            $last = $this->attemptAvailabilitySearch($domain);
+
+            if (empty($last['retryable'])) {
+                if (is_array($last['result'] ?? null)) {
+                    return $last['result'];
+                }
+
+                break;
+            }
+
+            if ($attempt < $attempts) {
+                $this->logAvailabilityRetry($domain, $attempt, $attempts, $last, $attemptStarted);
+            }
+        }
+
+        $this->logAvailabilityUnavailable($domain, $used, $last, $started);
+
+        return is_array($last['result'] ?? null)
+            ? $last['result']
+            : $this->availabilityUnavailable($domain);
+    }
+
+    /**
+     * Run one wave of availability lookups concurrently and wait for every
+     * request to settle. Individual timeouts/failures are returned as
+     * throwables so other domains are never discarded.
+     *
+     * @param  array<int, string>  $domains
+     * @return array<string, Response|\Throwable>
+     */
+    protected function dispatchAvailabilityPool(array $domains): array
+    {
+        $url = $this->baseUrl().'/domains/search';
+        $timeout = $this->availabilityTimeout();
+        $connectTimeout = $this->availabilityConnectTimeout();
+
+        try {
+            return Http::pool(function (Pool $pool) use ($domains, $url, $timeout, $connectTimeout) {
+                $requests = [];
+
+                foreach ($domains as $domain) {
+                    $requests[$domain] = $pool->as($domain)
+                        ->withHeaders($this->authHeaders())
+                        ->acceptJson()
+                        ->asJson()
+                        ->connectTimeout($connectTimeout)
+                        ->timeout($timeout)
+                        ->post($url, ['domainName' => $domain]);
+                }
+
+                return $requests;
+            });
+        } catch (\Throwable $e) {
+            Log::warning('Domain availability batch dispatch failed', [
+                'registrar_id' => $this->registrar->id,
+                'domains' => count($domains),
+                'error' => $e->getMessage(),
+            ]);
+
+            $wrapped = new ConnectionException('Domain availability batch dispatch failed: '.$e->getMessage(), 0, $e);
+
+            return array_fill_keys($domains, $wrapped);
+        }
     }
 
     public function checkAvailabilityMany(array $domains): array
@@ -342,58 +485,99 @@ class DomainNameApiRegistrar implements RegistrarDriver
 
         $this->assertCredentials();
 
-        $url = $this->baseUrl().'/domains/search';
         $started = microtime(true);
+        $attempts = $this->availabilityAttempts();
+        $pending = $domains;
+        $results = [];
+        $outcomes = [];
+        $domainAttempts = [];
+        $usedAttempts = 0;
 
-        try {
-            $responses = Http::pool(function (Pool $pool) use ($domains, $url) {
-                $requests = [];
+        for ($attempt = 1; $attempt <= $attempts && $pending !== []; $attempt++) {
+            $usedAttempts = $attempt;
 
-                foreach ($domains as $domain) {
-                    $requests[$domain] = $pool->as($domain)
-                        ->withHeaders($this->authHeaders())
-                        ->acceptJson()
-                        ->asJson()
-                        ->connectTimeout(self::CONNECT_TIMEOUT)
-                        ->timeout(self::SEARCH_TIMEOUT)
-                        ->post($url, ['domainName' => $domain]);
+            if ($attempt > 1) {
+                $this->waitBeforeAvailabilityRetry($attempt - 1);
+            }
+
+            $responses = $this->dispatchAvailabilityPool($pending);
+            $nextPending = [];
+
+            foreach ($pending as $domain) {
+                $domainAttempts[$domain] = $attempt;
+                $response = $responses[$domain] ?? null;
+
+                if ($response instanceof Response) {
+                    $evaluation = $this->evaluateAvailabilityResponse($domain, $response);
+                } elseif ($response instanceof \Throwable) {
+                    $evaluation = [
+                        'retryable' => $this->isTransientThrowable($response),
+                        'result' => null,
+                        'failure' => [
+                            'type' => $response instanceof ConnectionException ? 'connection' : 'exception',
+                            'http_status' => null,
+                            'reason' => $response->getMessage(),
+                        ],
+                    ];
+                } else {
+                    $evaluation = [
+                        'retryable' => true,
+                        'result' => null,
+                        'failure' => [
+                            'type' => 'missing_response',
+                            'http_status' => null,
+                            'reason' => 'No response received.',
+                        ],
+                    ];
                 }
 
-                return $requests;
-            });
-        } catch (\Throwable $e) {
-            Log::error('Domain availability batch failed', [
-                'registrar_id' => $this->registrar->id,
-                'domains' => count($domains),
-                'error' => $e->getMessage(),
-                'duration_ms' => (int) round((microtime(true) - $started) * 1000),
-            ]);
+                $outcomes[$domain] = $evaluation;
 
-            return array_map(fn ($domain) => $this->availabilityUnavailable($domain), $domains);
+                if (! empty($evaluation['retryable'])) {
+                    $nextPending[] = $domain;
+                } else {
+                    $results[$domain] = $evaluation['result'] ?? $this->availabilityUnavailable($domain);
+                }
+            }
+
+            if ($nextPending !== [] && $attempt < $attempts) {
+                Log::warning('Domain availability checks failed; retrying', [
+                    'registrar_id' => $this->registrar->id,
+                    'domains' => $nextPending,
+                    'attempt' => $attempt,
+                    'max_attempts' => $attempts,
+                    'retry_in_ms' => $this->availabilityRetryDelayMs($attempt),
+                ]);
+            }
+
+            $pending = array_values($nextPending);
         }
 
-        $results = [];
+        foreach ($pending as $domain) {
+            $evaluation = $outcomes[$domain] ?? null;
+            $results[$domain] = is_array($evaluation) && is_array($evaluation['result'] ?? null)
+                ? $evaluation['result']
+                : $this->availabilityUnavailable($domain);
+        }
+
+        $ordered = [];
 
         foreach ($domains as $domain) {
-            $response = $responses[$domain] ?? null;
+            $result = $results[$domain] ?? $this->availabilityUnavailable($domain);
+            $ordered[] = $result;
 
-            if ($response instanceof Response) {
-                $results[] = $this->parseAvailabilityResponse($domain, $response);
-            } else {
-                $error = $response instanceof \Throwable ? $response->getMessage() : 'No response received.';
-
-                Log::warning('Domain availability request failed', [
-                    'registrar_id' => $this->registrar->id,
-                    'domain' => $domain,
-                    'error' => $error,
-                ]);
-
-                $results[] = $this->availabilityUnavailable($domain);
+            if (($result['available'] ?? null) === null) {
+                $this->logAvailabilityUnavailable(
+                    $domain,
+                    $domainAttempts[$domain] ?? $usedAttempts,
+                    $outcomes[$domain] ?? null,
+                    $started
+                );
             }
         }
 
-        $available = count(array_filter($results, fn ($result) => ($result['available'] ?? null) === true));
-        $taken = count(array_filter($results, fn ($result) => ($result['available'] ?? null) === false));
+        $available = count(array_filter($ordered, fn ($result) => ($result['available'] ?? null) === true));
+        $taken = count(array_filter($ordered, fn ($result) => ($result['available'] ?? null) === false));
 
         Log::info('Domain availability batch checked', [
             'registrar_id' => $this->registrar->id,
@@ -401,10 +585,11 @@ class DomainNameApiRegistrar implements RegistrarDriver
             'available' => $available,
             'unavailable' => $taken,
             'errors' => count($domains) - $available - $taken,
+            'attempts' => $usedAttempts,
             'duration_ms' => (int) round((microtime(true) - $started) * 1000),
         ]);
 
-        return $results;
+        return $ordered;
     }
 
     public function register(string $domain, int $years, array $contact = []): array

@@ -43,4 +43,12 @@ return [
         'connect_timeout' => (int) env('WHM_CONNECT_TIMEOUT', 10),
     ],
 
+    'domain_registrar' => [
+        // Read-only availability checks favour reliability over speed: wait
+        // patiently for the registrar and retry temporary failures.
+        'availability_timeout' => (int) env('DOMAIN_AVAILABILITY_TIMEOUT', 45),
+        'availability_connect_timeout' => (int) env('DOMAIN_AVAILABILITY_CONNECT_TIMEOUT', 15),
+        'availability_attempts' => (int) env('DOMAIN_AVAILABILITY_ATTEMPTS', 3),
+    ],
+
 ];

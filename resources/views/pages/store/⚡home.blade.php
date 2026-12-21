@@ -29,12 +29,7 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
 
     protected function normaliseSearchTerm(): string
     {
-        $value = strtolower(trim($this->search));
-        $value = preg_replace('#^https?://#i', '', $value) ?? $value;
-        $value = explode('/', $value)[0];
-        $value = explode('.', $value)[0];
-
-        return trim(preg_replace('/[^a-z0-9-]/', '', $value) ?? '', '-');
+        return app(RegistrarManager::class)->normaliseSearchInput($this->search);
     }
 
     public function searchDomain(RegistrarManager $registrars): void
@@ -44,8 +39,8 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
 
         $term = $this->normaliseSearchTerm();
 
-        if (strlen($term) < 2 || strlen($term) > 63) {
-            $this->addError('search', 'Enter a domain name of 2 to 63 characters using letters, numbers or hyphens.');
+        if ($term === '') {
+            $this->addError('search', 'Enter a domain like yourbrand.com, or a name of 2 to 63 characters using letters, numbers or hyphens.');
 
             return;
         }
@@ -138,33 +133,74 @@ new #[Layout('layouts::store')] #[Title('Fast, secure hosting for African busine
                         <p class="mt-3 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">Domain search is temporarily unavailable. Please try again.</p>
                     @endif
 
-                    @if ($searched)
-                        <div class="mt-5 max-h-72 space-y-2 overflow-y-auto pr-1">
-                            @foreach ($results as $result)
-                                @php
-                                    $isAvailable = $result['available'] ?? null;
-                                @endphp
-                                <div class="flex items-center justify-between gap-3 rounded-xl border border-ink-100 px-3.5 py-2.5">
+                    @if ($searched && count($results))
+                        @php
+                            $primary = $results[0];
+                            $suggestions = array_slice($results, 1, 4);
+                            $isAvailable = $primary['available'] ?? null;
+                            $hasPrice = $primary['register_price'] !== null;
+                        @endphp
+                        <div class="mt-5 space-y-3">
+                            <div class="rounded-xl border border-wedo-300 bg-wedo-50/50 px-3.5 py-3">
+                                <div class="flex items-center justify-between gap-3">
                                     <div class="min-w-0">
-                                        <p class="truncate text-sm font-semibold text-ink-900">{{ $result['domain'] }}</p>
+                                        <p class="truncate text-sm font-bold text-ink-900">{{ $primary['domain'] }}</p>
                                         @if ($isAvailable === true)
                                             <p class="text-[11px] text-emerald-600">Available</p>
                                         @elseif ($isAvailable === false)
-                                            <p class="text-[11px] text-red-500">Taken</p>
+                                            <p class="text-[11px] text-red-500">Taken — already registered</p>
                                         @else
                                             <p class="text-[11px] text-amber-600">Could not verify availability</p>
                                         @endif
                                     </div>
-                                    <div class="flex items-center gap-2">
-                                        <span class="text-sm font-semibold">{{ wedo_money($result['register_price']) }}</span>
-                                        @if ($isAvailable === true)
-                                            <a href="{{ route('store.domain-checkout', $result['domain']) }}" class="wedo-btn-dark wedo-btn-sm">Buy</a>
+                                    <div class="flex shrink-0 items-center gap-2">
+                                        @if ($hasPrice)
+                                            <span class="text-sm font-semibold">{{ wedo_money($primary['register_price']) }}</span>
+                                        @else
+                                            <span class="text-[11px] text-ink-400">Pricing unavailable</span>
+                                        @endif
+                                        @if ($isAvailable === true && $hasPrice)
+                                            <a href="{{ route('store.domain-checkout', $primary['domain']) }}" class="wedo-btn-dark wedo-btn-sm">Buy</a>
                                         @endif
                                     </div>
                                 </div>
-                            @endforeach
+                            </div>
+
+                            @if (count($suggestions))
+                                <p class="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-400">Alternative suggestions</p>
+                                <div class="max-h-48 space-y-2 overflow-y-auto pr-1">
+                                    @foreach ($suggestions as $result)
+                                        @php
+                                            $isAvailable = $result['available'] ?? null;
+                                            $hasPrice = $result['register_price'] !== null;
+                                        @endphp
+                                        <div class="flex items-center justify-between gap-3 rounded-xl border border-ink-100 px-3.5 py-2.5">
+                                            <div class="min-w-0">
+                                                <p class="truncate text-sm font-semibold text-ink-900">{{ $result['domain'] }}</p>
+                                                @if ($isAvailable === true)
+                                                    <p class="text-[11px] text-emerald-600">Available</p>
+                                                @elseif ($isAvailable === false)
+                                                    <p class="text-[11px] text-red-500">Taken</p>
+                                                @else
+                                                    <p class="text-[11px] text-amber-600">Could not verify availability</p>
+                                                @endif
+                                            </div>
+                                            <div class="flex shrink-0 items-center gap-2">
+                                                @if ($hasPrice)
+                                                    <span class="text-sm font-semibold">{{ wedo_money($result['register_price']) }}</span>
+                                                @else
+                                                    <span class="text-[11px] text-ink-400">Pricing unavailable</span>
+                                                @endif
+                                                @if ($isAvailable === true && $hasPrice)
+                                                    <a href="{{ route('store.domain-checkout', $result['domain']) }}" class="wedo-btn-dark wedo-btn-sm">Buy</a>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
                         </div>
-                    @else
+                    @elseif (! $searched && ! $searchFailed)
                         <div class="mt-5 flex flex-wrap gap-2">
                             @foreach (['.com', '.ng', '.io', '.net', '.org'] as $tld)
                                 <span class="rounded-full bg-ink-50 px-2.5 py-1 text-[11px] font-semibold text-ink-500">{{ $tld }}</span>

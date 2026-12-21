@@ -44,10 +44,9 @@ return [
     ],
 
     'domain_registrar' => [
-        // Read-only availability checks favour reliability over speed: wait
-        // patiently for the registrar and retry temporary failures.
-        'availability_timeout' => (int) env('DOMAIN_AVAILABILITY_TIMEOUT', 45),
-        'availability_connect_timeout' => (int) env('DOMAIN_AVAILABILITY_CONNECT_TIMEOUT', 15),
+        // Read-only availability checks have no application-level timeouts;
+        // slow registrar requests are allowed to finish and only transient
+        // failures are retried.
         'availability_attempts' => (int) env('DOMAIN_AVAILABILITY_ATTEMPTS', 3),
     ],
 

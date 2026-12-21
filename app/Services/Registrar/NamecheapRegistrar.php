@@ -5,6 +5,7 @@ namespace App\Services\Registrar;
 use App\Models\Registrar;
 use App\Services\Registrar\Concerns\RetriesAvailabilityChecks;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -32,14 +33,21 @@ class NamecheapRegistrar implements RegistrarDriver
         ];
     }
 
+    protected function http(bool $forAvailability = false): PendingRequest
+    {
+        $request = Http::asForm();
+
+        return $forAvailability
+            ? $this->withoutAvailabilityTimeouts($request)
+            : $request->timeout(30)->connectTimeout(10);
+    }
+
     protected function call(string $command, array $params = [], bool $forAvailability = false): array
     {
         $started = microtime(true);
 
         try {
-            $response = Http::timeout($forAvailability ? $this->availabilityTimeout() : 30)
-                ->connectTimeout($forAvailability ? $this->availabilityConnectTimeout() : 10)
-                ->asForm()
+            $response = $this->http($forAvailability)
                 ->get($this->endpoint(), array_merge($this->baseParams($command), $params));
         } catch (ConnectionException $e) {
             Log::warning('Namecheap request failed', [

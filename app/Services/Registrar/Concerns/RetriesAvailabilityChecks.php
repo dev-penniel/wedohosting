@@ -3,6 +3,7 @@
 namespace App\Services\Registrar\Concerns;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Sleep;
 
 /**
@@ -11,8 +12,9 @@ use Illuminate\Support\Sleep;
  * Availability lookups are safe to retry. Writes (registration, renewals,
  * transfers) must never use this trait because they can debit balances.
  *
- * Reliability is prioritised over speed here: checks use generous timeouts
- * and only report an unverified result after bounded recovery attempts fail.
+ * Reliability and accuracy are prioritised over speed here: availability
+ * requests run without application-level timeouts and only report an
+ * unverified result after bounded recovery attempts fail.
  */
 trait RetriesAvailabilityChecks
 {
@@ -22,24 +24,19 @@ trait RetriesAvailabilityChecks
     /** Backoff before each retry, in milliseconds. */
     protected const AVAILABILITY_RETRY_DELAYS_MS = [500, 1000];
 
-    /** Generous defaults so a slow registrar is not cut off mid-response. */
-    protected const DEFAULT_AVAILABILITY_TIMEOUT = 45;
-
-    protected const DEFAULT_AVAILABILITY_CONNECT_TIMEOUT = 15;
-
     protected function availabilityAttempts(): int
     {
         return max(1, (int) config('services.domain_registrar.availability_attempts', self::AVAILABILITY_ATTEMPTS));
     }
 
-    protected function availabilityTimeout(): int
+    /**
+     * Disable request timeouts so a slow registrar is allowed to finish and
+     * return its real answer. Laravel defaults to 30s/10s; Guzzle treats 0 as
+     * unlimited for both total and connection timeouts.
+     */
+    protected function withoutAvailabilityTimeouts(PendingRequest $request): PendingRequest
     {
-        return max(5, (int) config('services.domain_registrar.availability_timeout', self::DEFAULT_AVAILABILITY_TIMEOUT));
-    }
-
-    protected function availabilityConnectTimeout(): int
-    {
-        return max(1, (int) config('services.domain_registrar.availability_connect_timeout', self::DEFAULT_AVAILABILITY_CONNECT_TIMEOUT));
+        return $request->timeout(0)->connectTimeout(0);
     }
 
     protected function isTransientHttpStatus(int $status): bool

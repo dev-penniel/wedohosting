@@ -69,17 +69,16 @@ class DomainNameApiRegistrar implements RegistrarDriver
     protected function client(): PendingRequest
     {
         return Http::withHeaders($this->authHeaders())
-            ->connectTimeout($this->availabilityConnectTimeout())
+            ->connectTimeout(10)
             ->timeout(30)
             ->acceptJson();
     }
 
     protected function availabilityClient(): PendingRequest
     {
-        return Http::withHeaders($this->authHeaders())
-            ->connectTimeout($this->availabilityConnectTimeout())
-            ->timeout($this->availabilityTimeout())
-            ->acceptJson();
+        return $this->withoutAvailabilityTimeouts(
+            Http::withHeaders($this->authHeaders())->acceptJson()
+        );
     }
 
     /**
@@ -431,7 +430,7 @@ class DomainNameApiRegistrar implements RegistrarDriver
 
     /**
      * Run one wave of availability lookups concurrently and wait for every
-     * request to settle. Individual timeouts/failures are returned as
+     * request to settle. Individual transport failures are returned as
      * throwables so other domains are never discarded.
      *
      * @param  array<int, string>  $domains
@@ -440,21 +439,18 @@ class DomainNameApiRegistrar implements RegistrarDriver
     protected function dispatchAvailabilityPool(array $domains): array
     {
         $url = $this->baseUrl().'/domains/search';
-        $timeout = $this->availabilityTimeout();
-        $connectTimeout = $this->availabilityConnectTimeout();
 
         try {
-            return Http::pool(function (Pool $pool) use ($domains, $url, $timeout, $connectTimeout) {
+            return Http::pool(function (Pool $pool) use ($domains, $url) {
                 $requests = [];
 
                 foreach ($domains as $domain) {
-                    $requests[$domain] = $pool->as($domain)
-                        ->withHeaders($this->authHeaders())
-                        ->acceptJson()
-                        ->asJson()
-                        ->connectTimeout($connectTimeout)
-                        ->timeout($timeout)
-                        ->post($url, ['domainName' => $domain]);
+                    $requests[$domain] = $this->withoutAvailabilityTimeouts(
+                        $pool->as($domain)
+                            ->withHeaders($this->authHeaders())
+                            ->acceptJson()
+                            ->asJson()
+                    )->post($url, ['domainName' => $domain]);
                 }
 
                 return $requests;

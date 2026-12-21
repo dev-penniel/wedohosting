@@ -28,12 +28,7 @@ new #[Layout('layouts::store')] #[Title('Domain search')] class extends Componen
 
     protected function normaliseSearchTerm(): string
     {
-        $value = strtolower(trim($this->search));
-        $value = preg_replace('#^https?://#i', '', $value) ?? $value;
-        $value = explode('/', $value)[0];
-        $value = explode('.', $value)[0];
-
-        return trim(preg_replace('/[^a-z0-9-]/', '', $value) ?? '', '-');
+        return app(RegistrarManager::class)->normaliseSearchInput($this->search);
     }
 
     public function searchDomain(RegistrarManager $registrars): void
@@ -43,8 +38,8 @@ new #[Layout('layouts::store')] #[Title('Domain search')] class extends Componen
 
         $term = $this->normaliseSearchTerm();
 
-        if (strlen($term) < 2 || strlen($term) > 63) {
-            $this->addError('search', 'Enter a domain name of 2 to 63 characters using letters, numbers or hyphens.');
+        if ($term === '') {
+            $this->addError('search', 'Enter a domain like yourbrand.com, or a name of 2 to 63 characters using letters, numbers or hyphens.');
 
             return;
         }
@@ -97,45 +92,100 @@ new #[Layout('layouts::store')] #[Title('Domain search')] class extends Componen
             <x-alert type="error" class="mb-6">Domain search is temporarily unavailable. Please try again.</x-alert>
         @endif
 
-        @if ($searched)
+        @if ($searched && count($results))
+            @php
+                $primary = $results[0];
+                $suggestions = array_slice($results, 1, 4);
+            @endphp
             <div class="wedo-card overflow-hidden">
                 <div class="border-b border-ink-100 px-5 py-4">
-                    <h2 class="text-sm font-semibold text-ink-900">Results for “{{ $search }}”</h2>
+                    <h2 class="text-sm font-semibold text-ink-900">Results for “{{ $primary['domain'] }}”</h2>
                 </div>
                 <div class="divide-y divide-ink-100">
-                    @foreach ($results as $result)
-                        @php
-                            $isAvailable = $result['available'] ?? null;
-                        @endphp
-                        <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <p class="text-sm font-semibold text-ink-900">{{ $result['domain'] }}</p>
-                                @if ($isAvailable === true)
-                                    <p class="text-xs text-emerald-600">Available now</p>
-                                @elseif ($isAvailable === false)
-                                    <p class="text-xs text-red-500">Already registered</p>
-                                @else
-                                    <p class="text-xs text-amber-600">Could not verify availability</p>
-                                    @if (! empty($result['message']))
-                                        <p class="mt-0.5 text-[11px] text-ink-500">{{ $result['message'] }}</p>
-                                    @endif
+                    @php
+                        $isAvailable = $primary['available'] ?? null;
+                        $hasPrice = $primary['register_price'] !== null;
+                    @endphp
+                    <div class="flex flex-col gap-3 bg-wedo-50/40 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <p class="text-base font-bold text-ink-900">{{ $primary['domain'] }}</p>
+                            @if ($isAvailable === true)
+                                <p class="text-xs text-emerald-600">Available now</p>
+                            @elseif ($isAvailable === false)
+                                <p class="text-xs text-red-500">Already registered</p>
+                            @else
+                                <p class="text-xs text-amber-600">Could not verify availability</p>
+                                @if (! empty($primary['message']))
+                                    <p class="mt-0.5 text-[11px] text-ink-500">{{ $primary['message'] }}</p>
                                 @endif
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="text-right">
-                                    <p class="text-sm font-bold text-ink-900">{{ wedo_money($result['register_price']) }}<span class="text-xs font-normal text-ink-400">/yr</span></p>
-                                    <p class="text-[11px] text-ink-400">Renews at {{ wedo_money($result['renew_price']) }}</p>
-                                </div>
-                                @if ($isAvailable === true)
-                                    <a href="{{ route('store.domain-checkout', $result['domain']) }}" class="wedo-btn-primary wedo-btn-sm">Register</a>
-                                @elseif ($isAvailable === false)
-                                    <span class="wedo-badge border-ink-200 bg-ink-50 text-ink-500">Taken</span>
-                                @else
-                                    <span class="wedo-badge border-amber-200 bg-amber-50 text-amber-700">Retry search</span>
-                                @endif
-                            </div>
+                            @endif
                         </div>
-                    @endforeach
+                        <div class="flex items-center gap-4">
+                            <div class="text-right">
+                                @if ($hasPrice)
+                                    <p class="text-sm font-bold text-ink-900">{{ wedo_money($primary['register_price']) }}<span class="text-xs font-normal text-ink-400">/yr</span></p>
+                                    <p class="text-[11px] text-ink-400">Renews at {{ wedo_money($primary['renew_price']) }}</p>
+                                @else
+                                    <p class="text-xs text-ink-400">Pricing unavailable</p>
+                                @endif
+                            </div>
+                            @if ($isAvailable === true && $hasPrice)
+                                <a href="{{ route('store.domain-checkout', $primary['domain']) }}" class="wedo-btn-primary wedo-btn-sm">Register</a>
+                            @elseif ($isAvailable === false)
+                                <span class="wedo-badge border-ink-200 bg-ink-50 text-ink-500">Taken</span>
+                            @elseif ($isAvailable === true)
+                                <span class="wedo-badge border-amber-200 bg-amber-50 text-amber-700">Pricing unavailable</span>
+                            @else
+                                <span class="wedo-badge border-amber-200 bg-amber-50 text-amber-700">Retry search</span>
+                            @endif
+                        </div>
+                    </div>
+
+                    @if (count($suggestions))
+                        <div class="bg-ink-50/50 px-5 py-2">
+                            <h3 class="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Alternative suggestions</h3>
+                        </div>
+                        @foreach ($suggestions as $result)
+                            @php
+                                $isAvailable = $result['available'] ?? null;
+                                $hasPrice = $result['register_price'] !== null;
+                            @endphp
+                            <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                <div>
+                                    <p class="text-sm font-semibold text-ink-900">{{ $result['domain'] }}</p>
+                                    @if ($isAvailable === true)
+                                        <p class="text-xs text-emerald-600">Available now</p>
+                                    @elseif ($isAvailable === false)
+                                        <p class="text-xs text-red-500">Already registered</p>
+                                    @else
+                                        <p class="text-xs text-amber-600">Could not verify availability</p>
+                                        @if (! empty($result['message']))
+                                            <p class="mt-0.5 text-[11px] text-ink-500">{{ $result['message'] }}</p>
+                                        @endif
+                                    @endif
+                                </div>
+                                <div class="flex items-center gap-4">
+                                    <div class="text-right">
+                                        @if ($hasPrice)
+                                            <p class="text-sm font-bold text-ink-900">{{ wedo_money($result['register_price']) }}<span class="text-xs font-normal text-ink-400">/yr</span></p>
+                                            <p class="text-[11px] text-ink-400">Renews at {{ wedo_money($result['renew_price']) }}</p>
+                                        @else
+                                            <p class="text-xs text-ink-400">Pricing unavailable</p>
+                                        @endif
+                                    </div>
+                                    @if ($isAvailable === true && $hasPrice)
+                                        <a href="{{ route('store.domain-checkout', $result['domain']) }}" class="wedo-btn-primary wedo-btn-sm">Register</a>
+                                    @elseif ($isAvailable === false)
+                                        <span class="wedo-badge border-ink-200 bg-ink-50 text-ink-500">Taken</span>
+                                    @elseif ($isAvailable === true)
+                                        <span class="wedo-badge border-amber-200 bg-amber-50 text-amber-700">Pricing unavailable</span>
+                                    @else
+                                        <span class="wedo-badge border-amber-200 bg-amber-50 text-amber-700">Retry search</span>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+                    @endif
                 </div>
             </div>
         @endif

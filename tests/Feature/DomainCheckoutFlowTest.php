@@ -335,6 +335,138 @@ test('homepage domain search links available domains directly to checkout', func
     Http::assertSentCount(1);
 });
 
+test('exact searched domain stays first even when taken and suggestions are capped at four', function () {
+    flowRegistrar();
+
+    foreach (['com', 'net', 'org', 'io', 'co', 'xyz'] as $tld) {
+        flowTld($tld);
+    }
+
+    flowFakeDomainApi([
+        'prioritybrand.net' => 'NOTAVAILABLE',
+        'prioritybrand.com' => 'AVAILABLE',
+        'prioritybrand.org' => 'AVAILABLE',
+        'prioritybrand.io' => 'NOTAVAILABLE',
+        'prioritybrand.co' => 'AVAILABLE',
+    ]);
+
+    $component = Livewire::test('pages::store.domains')
+        ->set('search', 'PriorityBrand.net')
+        ->call('searchDomain')
+        ->assertHasNoErrors()
+        ->assertSee('Already registered')
+        ->assertSeeInOrder(['prioritybrand.net', 'Alternative suggestions', 'prioritybrand.com']);
+
+    $results = $component->get('results');
+
+    expect($results)->toHaveCount(5);
+    expect($results[0]['domain'])->toBe('prioritybrand.net');
+    expect($results[0]['primary'])->toBeTrue();
+    expect($results[0]['available'])->toBeFalse();
+    expect(array_column(array_slice($results, 1), 'domain'))->toBe([
+        'prioritybrand.com',
+        'prioritybrand.org',
+        'prioritybrand.io',
+        'prioritybrand.co',
+    ]);
+    expect(array_column(array_slice($results, 1), 'primary'))->each->toBeFalse();
+
+    // The user's requested domain is never replaced by an available suggestion.
+    $component->assertDontSeeHtml('href="'.route('store.domain-checkout', 'prioritybrand.net').'"');
+    $component->assertSeeHtml('href="'.route('store.domain-checkout', 'prioritybrand.com').'"');
+
+    // Five domains are checked: the exact request plus four suggestions.
+    Http::assertSentCount(5);
+});
+
+test('bare search shows the .com primary result first and at most four alternatives', function () {
+    flowRegistrar();
+
+    foreach (['net', 'org', 'io', 'co', 'xyz', 'com'] as $tld) {
+        flowTld($tld);
+    }
+
+    flowFakeDomainApi(['barebrand.com' => 'AVAILABLE']);
+
+    $component = Livewire::test('pages::store.domains')
+        ->set('search', 'barebrand')
+        ->call('searchDomain')
+        ->assertHasNoErrors();
+
+    $results = $component->get('results');
+
+    expect($results)->toHaveCount(5);
+    expect($results[0]['domain'])->toBe('barebrand.com');
+    expect($results[0]['available'])->toBeTrue();
+    expect(array_column(array_slice($results, 1), 'domain'))->toBe([
+        'barebrand.net',
+        'barebrand.org',
+        'barebrand.io',
+        'barebrand.co',
+    ]);
+    expect(collect($results)->pluck('domain'))->not->toContain('barebrand.xyz');
+
+    Http::assertSentCount(5);
+});
+
+test('homepage search keeps the exact requested domain first and limits suggestions to four', function () {
+    flowRegistrar();
+
+    foreach (['com', 'net', 'org', 'io', 'co', 'xyz'] as $tld) {
+        flowTld($tld);
+    }
+
+    flowFakeDomainApi([
+        'homepriority.xyz' => 'NOTAVAILABLE',
+        'homepriority.com' => 'AVAILABLE',
+    ]);
+
+    $component = Livewire::test('pages::store.home')
+        ->set('search', 'homepriority.xyz')
+        ->call('searchDomain')
+        ->assertHasNoErrors()
+        ->assertSeeInOrder(['homepriority.xyz', 'Alternative suggestions', 'homepriority.com']);
+
+    $results = $component->get('results');
+
+    expect($results)->toHaveCount(5);
+    expect($results[0]['domain'])->toBe('homepriority.xyz');
+    expect($results[0]['available'])->toBeFalse();
+    expect(array_column(array_slice($results, 1), 'domain'))->toBe([
+        'homepriority.com',
+        'homepriority.net',
+        'homepriority.org',
+        'homepriority.io',
+    ]);
+    expect(collect($results)->pluck('domain'))->not->toContain('homepriority.co');
+
+    Http::assertSentCount(5);
+});
+
+test('exact searched domain is still checked first when its extension has no active price', function () {
+    flowRegistrar();
+    flowTld('com');
+    flowTld('net');
+    flowFakeDomainApi(['unpriced.xyz' => 'AVAILABLE', 'unpriced.com' => 'NOTAVAILABLE']);
+
+    $component = Livewire::test('pages::store.domains')
+        ->set('search', 'unpriced.xyz')
+        ->call('searchDomain')
+        ->assertHasNoErrors()
+        ->assertSee('unpriced.xyz')
+        ->assertSee('Pricing unavailable');
+
+    $results = $component->get('results');
+
+    expect($results[0]['domain'])->toBe('unpriced.xyz');
+    expect($results[0]['available'])->toBeTrue();
+    expect($results[0]['register_price'])->toBeNull();
+    expect(array_column(array_slice($results, 1), 'domain'))->toBe(['unpriced.com', 'unpriced.net']);
+
+    // Unpriced availability cannot be ordered until pricing is configured.
+    $component->assertDontSeeHtml('href="'.route('store.domain-checkout', 'unpriced.xyz').'"');
+});
+
 test('domainnameapi batch availability checks each unique domain once and preserves order', function () {
     $registrar = flowRegistrar();
     flowFakeDomainApi(['a.example.test' => 'AVAILABLE', 'b.example.test' => 'NOTAVAILABLE']);

@@ -4,6 +4,7 @@ use App\Models\Registrar;
 use App\Models\User;
 use App\Services\Registrar\DomainNameApiRegistrar;
 use App\Services\Registrar\RegistrarManager;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -44,29 +45,54 @@ test('registrar manager resolves the domainnameapi driver', function () {
     expect(app(RegistrarManager::class)->driver($registrar))->toBeInstanceOf(DomainNameApiRegistrar::class);
 });
 
-test('availability checks use generous configurable timeouts and retry attempts', function () {
-    expect((int) config('services.domain_registrar.availability_timeout'))->toBe(45);
-    expect((int) config('services.domain_registrar.availability_connect_timeout'))->toBe(15);
+test('availability checks disable application-level timeouts while retry attempts stay configurable', function () {
+    expect(config('services.domain_registrar'))
+        ->not->toHaveKeys(['availability_timeout', 'availability_connect_timeout']);
     expect((int) config('services.domain_registrar.availability_attempts'))->toBe(3);
 
-    config([
-        'services.domain_registrar.availability_timeout' => 90,
-        'services.domain_registrar.availability_connect_timeout' => 20,
-        'services.domain_registrar.availability_attempts' => 4,
-    ]);
+    config(['services.domain_registrar.availability_attempts' => 4]);
 
     $driver = app(RegistrarManager::class)->driver(dnaRegistrar());
+    $options = new ReflectionProperty(PendingRequest::class, 'options');
+    $options->setAccessible(true);
 
-    $timeout = new ReflectionMethod($driver, 'availabilityTimeout');
-    $connectTimeout = new ReflectionMethod($driver, 'availabilityConnectTimeout');
+    $availabilityClient = new ReflectionMethod($driver, 'availabilityClient');
+    $availabilityClient->setAccessible(true);
+    $availabilityOptions = $options->getValue($availabilityClient->invoke($driver));
+
+    expect($availabilityOptions['timeout'])->toBe(0);
+    expect($availabilityOptions['connect_timeout'])->toBe(0);
+
+    // Writes keep bounded timeouts; only read-only availability checks are unlimited.
+    $writeClient = new ReflectionMethod($driver, 'client');
+    $writeClient->setAccessible(true);
+    $writeOptions = $options->getValue($writeClient->invoke($driver));
+
+    expect($writeOptions['timeout'])->toBe(30);
+    expect($writeOptions['connect_timeout'])->toBe(10);
+
+    $namecheap = app(RegistrarManager::class)->driver(Registrar::create([
+        'name' => 'Namecheap Timeout Check',
+        'driver' => 'namecheap',
+        'username' => 'nsuser',
+        'api_key' => 'nc-secret-key',
+        'sandbox' => true,
+        'active' => true,
+    ]));
+
+    $http = new ReflectionMethod($namecheap, 'http');
+    $http->setAccessible(true);
+    $ncAvailability = $options->getValue($http->invoke($namecheap, true));
+    $ncWrite = $options->getValue($http->invoke($namecheap, false));
+
+    expect($ncAvailability['timeout'])->toBe(0);
+    expect($ncAvailability['connect_timeout'])->toBe(0);
+    expect($ncWrite['timeout'])->toBe(30);
+    expect($ncWrite['connect_timeout'])->toBe(10);
+
     $attempts = new ReflectionMethod($driver, 'availabilityAttempts');
-
-    $timeout->setAccessible(true);
-    $connectTimeout->setAccessible(true);
     $attempts->setAccessible(true);
 
-    expect($timeout->invoke($driver))->toBe(90);
-    expect($connectTimeout->invoke($driver))->toBe(20);
     expect($attempts->invoke($driver))->toBe(4);
 });
 

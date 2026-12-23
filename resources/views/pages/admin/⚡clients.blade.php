@@ -171,7 +171,7 @@ new #[Title('Clients')] class extends Component
 
         $currencyOptions = $currencyOptions->filter()->unique()->values();
         if ($currencyOptions->isEmpty()) {
-            $currencyOptions = collect(['ZAR', 'USD', 'GBP', 'EUR', 'NGN']);
+            $currencyOptions = collect(['ZAR', 'USD']);
         }
 
         return [

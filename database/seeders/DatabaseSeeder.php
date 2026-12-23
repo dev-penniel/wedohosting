@@ -115,6 +115,7 @@ class DatabaseSeeder extends Seeder
     {
         $currencies = [
             ['ZAR', 'South African Rand', 'R', 1, true],
+            ['USD', 'United States Dollar', '$', 1, false],
         ];
 
         foreach ($currencies as [$code, $name, $symbol, $rate, $default]) {

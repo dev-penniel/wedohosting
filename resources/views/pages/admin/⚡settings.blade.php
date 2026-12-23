@@ -154,7 +154,7 @@ new #[Title('Settings')] class extends Component
         $this->validate([
             'companyName' => 'required|string|max:120',
             'companyEmail' => 'nullable|email|max:190',
-            'defaultCurrency' => ['required', 'string', 'size:3', 'alpha'],
+            'defaultCurrency' => ['required', 'string', 'size:3', 'alpha', Rule::in(['ZAR', 'USD'])],
             'defaultTaxRate' => 'required|numeric|min:0|max:100',
             'brandColor' => 'required|string|max:20',
         ]);
@@ -565,7 +565,7 @@ new #[Title('Settings')] class extends Component
                         @forelse ($currencies as $currency)
                             <option value="{{ $currency->code }}">{{ $currency->code }} — {{ $currency->name }}</option>
                         @empty
-                            @foreach (['ZAR', 'USD', 'GBP', 'EUR', 'NGN'] as $code)
+                            @foreach (['ZAR', 'USD'] as $code)
                                 <option value="{{ $code }}">{{ $code }}</option>
                             @endforeach
                         @endforelse

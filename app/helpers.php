@@ -12,14 +12,7 @@ if (! function_exists('wedo_currency_symbols')) {
     {
         return [
             'ZAR' => 'R',
-            'NGN' => '₦',
-            'USD' => '$',
-            'GBP' => '£',
-            'EUR' => '€',
-            'CAD' => 'C$',
-            'AUD' => 'A$',
-            'KES' => 'KSh',
-            'GHS' => 'GH₵',
+            'USD' => '$'
         ];
     }
 }

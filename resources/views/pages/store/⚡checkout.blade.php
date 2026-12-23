@@ -283,7 +283,7 @@ new #[Layout('layouts::store')] #[Title('Checkout')] class extends Component
     }
 }; ?>
 
-<div>
+<div> 
     <section class="border-b border-ink-200 bg-white">
         <div class="mx-auto max-w-7xl px-4 py-10 sm:px-6">
             <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-wedo-600">Checkout</p>

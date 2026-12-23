@@ -32,23 +32,24 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = $this->makeUser('WEDO Admin', 'billing@wedocollective.co.za', User::ROLE_ADMIN);
-        $staff = $this->makeUser('Ifeoma Nwosu', 'staff@wedo.test', User::ROLE_STAFF);
+        // $admin = $this->makeUser('WEDO Admin', 'billing@wedocollective.co.za', User::ROLE_ADMIN);
+        // $staff = $this->makeUser('Ifeoma Nwosu', 'staff@wedo.test', User::ROLE_STAFF);
 
-        $this->seedSettings();
+        // $this->seedSettings();
         $this->seedCurrenciesAndTax();
         // $this->seedGateways();
-        $this->seedEmailTemplates();
-        $this->seedReminders();
+        // $this->seedEmailTemplates();
+        // $this->seedReminders();
 
         // $server = $this->seedServers();
         // $registrar = $this->seedRegistrars();
         // $products = $this->seedProducts($server);
 
-        OrderForm::updateOrCreate(
-            ['slug' => 'default'],
-            ['name' => 'Default order form', 'description' => 'Standard WEDO hosting checkout', 'active' => true, 'requires_domain' => true]
-        );
+        // OrderForm::updateOrCreate(
+        //     ['slug' => 'default'],
+        //     ['name' => 'Default order form', 'description' => 'Standard WEDO hosting checkout', 'active' => true, 'requires_domain' => true]
+        // );
+        
 
         // $clients = $this->seedClients();
 
